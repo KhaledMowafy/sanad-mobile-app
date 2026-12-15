@@ -82,6 +82,42 @@ describe('chat store', () => {
     expect(settled).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the steps, when their time arrived, and how long the answer took', async () => {
+    const plan = { key: 'plan', text: 'جارٍ التحليل', startedS: 2, endedS: null, found: null };
+    let during: unknown;
+    const { store } = make(() =>
+      (async function* () {
+        yield { type: 'start', conversationId: null } as ChatStreamEvent;
+        yield { type: 'steps', steps: [plan], elapsedS: 2 } as ChatStreamEvent;
+        during = store.getState().messages.at(-1);
+        yield {
+          type: 'end',
+          usage: null,
+          snapshot: null,
+          draftRequestId: null,
+          corrected: 0,
+          status: 'complete',
+          errorCode: null,
+          warning: null,
+          messageId: '9',
+          conversationId: '77',
+          elapsedS: 711,
+          steps: [{ ...plan, endedS: 711 }],
+        } as ChatStreamEvent;
+      })(),
+    );
+    vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    await store.getState().send('سؤال');
+    vi.restoreAllMocks();
+
+    expect(during).toMatchObject({ steps: [plan], elapsedS: 2, elapsedAt: 1_000_000 });
+    expect(store.getState().messages.at(-1)).toMatchObject({
+      status: 'complete',
+      elapsedS: 711,
+      steps: [{ ...plan, endedS: 711 }],
+    });
+  });
+
   it('ignores empty input and sends while an answer is streaming', async () => {
     const stream = vi.fn(() => events([]));
     const { store } = make(stream);
@@ -324,6 +360,12 @@ describe('chat store defence memo', () => {
     output,
     createdAt: '2026-10-15T10:00:00.000Z',
     finishedAt: null,
+    steps: [],
+    elapsedS: null,
+    typicalS: null,
+    wizard: false,
+    written: true,
+    files: [],
   });
 
   it('asks for a memo instead of streaming, then follows it until it is done', async () => {
@@ -552,6 +594,12 @@ describe('chat store modes', () => {
           output: null,
           createdAt: '2026-10-15T10:00:00.000Z',
           finishedAt: null,
+          steps: [],
+          elapsedS: null,
+          typicalS: null,
+          wizard: false,
+          written: true,
+          files: [],
         },
       })),
       get: vi.fn(async () => null),
@@ -649,6 +697,12 @@ describe('chat store modes', () => {
         output: 'نص العقد',
         createdAt: '2026-10-15T10:00:00.000Z',
         finishedAt: '2026-10-15T10:02:00.000Z',
+        steps: [],
+        elapsedS: null,
+        typicalS: null,
+        wizard: false,
+        written: true,
+        files: [],
       })),
       list: vi.fn(),
     };

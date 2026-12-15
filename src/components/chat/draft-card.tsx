@@ -9,12 +9,15 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { AppText } from '@/components/ui/text';
 import { useT } from '@/i18n/use-t';
+import { isDraftUnwritten } from '@/domain/entities/draft';
 import { isDescribedTemplate } from '@/domain/entities/template';
 import { getContainer } from '@/infrastructure/di/container';
-import { formatTime } from '@/presentation/lib/format';
+import { liveSeconds, useClockSeconds } from '@/presentation/hooks/use-clock-seconds';
+import { formatDuration, formatTime } from '@/presentation/lib/format';
 import { useTheme } from '@/theme/theme';
 import { radius } from '@/theme/tokens';
 import { AnswerMarkdown } from './answer-markdown';
+import { FoldedSteps, LiveSteps } from './progress-steps';
 
 /** Parts of the document the person must fill in, marked "[يُملأ: ...]" by the backend. */
 const PLACEHOLDER = /(\[\s*يُملأ[^\]]*\])/u;
@@ -44,8 +47,22 @@ function DocumentText({ text }: { text: string }) {
 }
 
 /**
- * A defence memo or a catalogue document. It is built in the background, not streamed, so the card
- * shows what stage it is at, then offers the Word file through the share sheet and a preview.
+ * The backend ends a failure with the exception's class, «(AcceleratorError)», for whoever reads
+ * the logs. The person is told what happened, not which class said so.
+ */
+function readableError(error: string): string {
+  return error.replace(/\s*\([A-Za-z_][\w.]*\)\s*$/u, '');
+}
+
+/** Past half as long again as usual, and by more than a minute: say so, rather than the usual. */
+function runningLong(now: number | null, typicalS: number): boolean {
+  return now != null && now > typicalS * 1.5 && now - typicalS > 60;
+}
+
+/**
+ * A document built in the background: a defence memo, a contract or a court paper. It is not
+ * streamed, so the card shows each step as it is taken, then offers the Word file through the
+ * share sheet and a preview.
  */
 export function DraftCard({ draft }: { draft: DraftDto }) {
   const t = useT('chat.drafts');
@@ -58,11 +75,39 @@ export function DraftCard({ draft }: { draft: DraftDto }) {
 
   // A described paper is named by what it is, «عقد مقاولة», not by «عقد آخر (اكتب وصفه)».
   const name = draft.title ?? draft.templateName ?? t('title');
+  const described = draft.templateCode !== null && isDescribedTemplate({ code: draft.templateCode });
   const working = draft.status === 'queued' || draft.status === 'reading' || draft.status === 'generating';
+  // Ended with nothing to download: failed, or done with an empty text and the reason given.
+  const unwritten = isDraftUnwritten(draft);
+  const written = draft.status === 'done' && !unwritten;
   const hasPlaceholders = draft.output !== null && PLACEHOLDER.test(draft.output);
-  const tone = draft.status === 'done' ? 'success' : draft.status === 'failed' ? 'error' : 'muted';
-  const statusBg =
-    draft.status === 'done' ? colors.successBg : draft.status === 'failed' ? colors.errorBg : colors.surfaceSunken;
+  const tone = written ? 'success' : unwritten ? 'error' : 'muted';
+  const statusBg = written ? colors.successBg : unwritten ? colors.errorBg : colors.surfaceSunken;
+  const statusText = unwritten ? t('failed') : t(draft.status);
+  const clock = useClockSeconds(working);
+  const now = working ? liveSeconds(draft.elapsedS, draft.elapsedAt, clock) : null;
+  const estimate =
+    draft.typicalS != null
+      ? runningLong(now, draft.typicalS)
+        ? t('longer')
+        : t('typical', { minutes: Math.max(1, Math.round(draft.typicalS / 60)) })
+      : described
+        ? t('waitDescribed')
+        : t('wait');
+  const total = draft.elapsedS;
+  const summary =
+    total == null
+      ? t('stepsLabel')
+      : unwritten
+        ? t('stoppedAfter', { time: formatDuration(total) })
+        : t('took', { time: formatDuration(total) });
+  // What went wrong, said once: a failure's error, or why a done draft has no text.
+  const reason =
+    draft.status === 'failed' && draft.error
+      ? readableError(draft.error)
+      : unwritten
+        ? draft.warning
+        : null;
 
   /** Saves the Word file to the cache and opens the share sheet, so it can go to Files, Drive or a mail app. */
   const download = async () => {
@@ -102,47 +147,41 @@ export function DraftCard({ draft }: { draft: DraftDto }) {
 
       <View
         accessibilityRole="text"
-        accessibilityLabel={`${t('statusLabel')}: ${t(draft.status)}`}
+        accessibilityLabel={`${t('statusLabel')}: ${statusText}`}
         accessibilityLiveRegion="polite"
         style={[styles.status, { backgroundColor: statusBg }]}
       >
         {working ? <ActivityIndicator size="small" color={colors.primary} /> : null}
         <AppText variant="caption" weight={600} tone={tone}>
-          {t(draft.status)}
+          {statusText}
         </AppText>
       </View>
 
-      {draft.prompt ? (
-        <AppText variant="small" tone="muted">
-          <AppText variant="small" weight={600}>
-            {t('asked')}:{' '}
-          </AppText>
-          {draft.prompt}
-        </AppText>
-      ) : null}
-
-      {working && draft.stage ? (
+      {/* The request itself is shown above the card, as the person's own message. */}
+      {working && draft.steps.length === 0 && draft.stage ? (
         <AppText variant="small" accessibilityLiveRegion="polite">
           {draft.stage}
         </AppText>
       ) : null}
       {working ? (
-        <AppText variant="small" tone="subtle">
-          {draft.templateCode && isDescribedTemplate({ code: draft.templateCode }) ? t('waitDescribed') : t('wait')}
-        </AppText>
-      ) : null}
+        <LiveSteps steps={draft.steps} now={now} label={t('stepsLabel')}>
+          <AppText variant="caption" tone="subtle">
+            {estimate}
+          </AppText>
+        </LiveSteps>
+      ) : (
+        <FoldedSteps steps={draft.steps} summary={summary} failed={unwritten} open={unwritten} />
+      )}
 
-      {draft.status === 'failed' && draft.error ? (
-        <Banner tone="error">{`${t('error')}: ${draft.error}`}</Banner>
-      ) : null}
-      {draft.warning ? <Banner tone="error">{`${t('warning')}: ${draft.warning}`}</Banner> : null}
-      {draft.status === 'done' && draft.corrected > 0 ? (
+      {reason ? <Banner tone="error">{`${t('error')}: ${reason}`}</Banner> : null}
+      {written && draft.warning ? <Banner tone="error">{`${t('warning')}: ${draft.warning}`}</Banner> : null}
+      {written && draft.corrected > 0 ? (
         <AppText variant="caption" tone="subtle">
           {t('corrected', { count: draft.corrected })}
         </AppText>
       ) : null}
 
-      {draft.status === 'done' ? (
+      {written ? (
         <View style={styles.actions}>
           <View style={styles.buttons}>
             <Button

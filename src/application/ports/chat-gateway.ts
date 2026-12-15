@@ -26,9 +26,30 @@ export interface StreamAnswerRequest {
 }
 
 export type ChatEvent =
+  /**
+   * The backend has taken the question: the conversation exists, under this id, and has its
+   * title. Before anything of the answer.
+   */
+  | { readonly type: 'accepted'; readonly conversationId: string }
   | { readonly type: 'token'; readonly text: string }
-  /** What the answer is doing before its first word. Replace the previous one. */
-  | { readonly type: 'stage'; readonly text: string }
+  /**
+   * What the answer is doing before its first word. Replace the previous one. `key` and
+   * `elapsedS` (seconds from the ask) place it as a step; absent, it is only a line to show.
+   */
+  | {
+      readonly type: 'stage';
+      readonly text: string;
+      readonly key?: string | null;
+      readonly elapsedS?: number | null;
+    }
+  /** What the step `key` found, as it ended: a line and short items under it. */
+  | {
+      readonly type: 'found';
+      readonly key: string;
+      readonly text: string;
+      readonly items: readonly string[];
+      readonly elapsedS: number | null;
+    }
   | { readonly type: 'citation'; readonly citation: Citation }
   | { readonly type: 'reference'; readonly reference: LibraryReference }
   | {
@@ -43,6 +64,8 @@ export type ChatEvent =
       readonly draftRequestId: string | null;
       /** Sentences corrected against the articles' text before the answer was sent. */
       readonly corrected: number;
+      /** Seconds from the ask to the answer sent, as the backend measured them. */
+      readonly elapsedS?: number | null;
     }
   | {
       readonly type: 'error';

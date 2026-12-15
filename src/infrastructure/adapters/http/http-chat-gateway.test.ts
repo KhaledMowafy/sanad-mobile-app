@@ -59,6 +59,7 @@ describe('HttpChatGateway', () => {
     const events = await collect(gatewayFor(fetch).streamAnswer(request()));
 
     expect(events).toEqual([
+      { type: 'accepted', conversationId: '135' },
       { type: 'token', text: 'المادة ' },
       { type: 'token', text: '147' },
       {
@@ -69,6 +70,7 @@ describe('HttpChatGateway', () => {
         usage: null,
         draftRequestId: null,
         corrected: 0,
+        elapsedS: null,
       },
     ]);
     expect(calls).toHaveLength(1);
@@ -79,7 +81,7 @@ describe('HttpChatGateway', () => {
       text: 'ما نص المادة 147؟',
       attachments: [],
       use_rag: true,
-      events: ['stage'],
+      events: ['stage', 'result'],
     });
   });
 
@@ -101,12 +103,52 @@ describe('HttpChatGateway', () => {
     ]);
     const events = await collect(gatewayFor(fetch).streamAnswer(request()));
     // A blank stage text is nothing to show.
-    expect(events.slice(0, 3)).toEqual([
-      { type: 'stage', text: 'جارٍ تحليل وقائع القضية وتحديد المسائل القانونية فيها' },
-      { type: 'stage', text: 'جارٍ مطابقة كل مادة مستشهد بها بنصها' },
+    expect(events[0]).toEqual({ type: 'accepted', conversationId: '135' });
+    expect(events.slice(1, 4)).toEqual([
+      {
+        type: 'stage',
+        text: 'جارٍ تحليل وقائع القضية وتحديد المسائل القانونية فيها',
+        key: 'plan',
+        elapsedS: null,
+      },
+      { type: 'stage', text: 'جارٍ مطابقة كل مادة مستشهد بها بنصها', key: 'check', elapsedS: null },
       { type: 'token', text: 'الوصف القانوني' },
     ]);
     expect(events.at(-1)).toMatchObject({ type: 'done', corrected: 1 });
+  });
+
+  it('reads what each step found and when, and how long the answer took', async () => {
+    const { fetch } = fakeFetch([
+      sse([
+        { type: 'stage', stage: 'plan', text: 'جارٍ تحليل الوقائع', elapsed_s: 2 },
+        {
+          type: 'result',
+          stage: 'plan',
+          text: 'المسائل القانونية المحددة: 2',
+          items: [' تكييف الشهادة ', '', 'علم أحمد بالتزوير'],
+          elapsed_s: 41,
+        },
+        // Nothing to show: dropped rather than shown empty.
+        { type: 'result', stage: 'search', text: ' ', items: [], elapsed_s: 44 },
+        // Items that are not a list of strings are read as none, not as a broken stream.
+        { type: 'result', stage: 'library', text: 'مقاطع: 3', items: 'x', elapsed_s: 50 },
+        { type: 'done', message_id: 9, citations: [], warning: null, elapsed_s: 711 },
+      ]),
+    ]);
+    const events = await collect(gatewayFor(fetch).streamAnswer(request()));
+    expect(events[0]).toEqual({ type: 'accepted', conversationId: '135' });
+    expect(events.slice(1, 4)).toEqual([
+      { type: 'stage', text: 'جارٍ تحليل الوقائع', key: 'plan', elapsedS: 2 },
+      {
+        type: 'found',
+        key: 'plan',
+        text: 'المسائل القانونية المحددة: 2',
+        items: ['تكييف الشهادة', 'علم أحمد بالتزوير'],
+        elapsedS: 41,
+      },
+      { type: 'found', key: 'library', text: 'مقاطع: 3', items: [], elapsedS: 50 },
+    ]);
+    expect(events.at(-1)).toMatchObject({ type: 'done', elapsedS: 711 });
   });
 
   it('sends review_contract true only when asked, and reads the wizard draft id', async () => {
@@ -278,6 +320,8 @@ describe('HttpChatGateway', () => {
     expect(calls[0]?.body).toEqual({ title: 'محادثة جديدة' });
     expect(calls[1]?.url.pathname).toBe('/api/conversations/140/ask');
     expect(events).toEqual([
+      // The new conversation is reported as soon as the backend has the question.
+      { type: 'accepted', conversationId: '140' },
       {
         type: 'done',
         conversationId: '140',
@@ -286,6 +330,7 @@ describe('HttpChatGateway', () => {
         usage: null,
         draftRequestId: null,
         corrected: 0,
+        elapsedS: null,
       },
     ]);
   });
@@ -303,12 +348,12 @@ describe('HttpChatGateway', () => {
       ]),
     ]);
     const events = await collect(gatewayFor(fetch).streamAnswer(request()));
-    expect(events.map((e) => e.type)).toEqual(['token', 'citation', 'done']);
-    expect(events[1]).toMatchObject({
+    expect(events.map((e) => e.type)).toEqual(['accepted', 'token', 'citation', 'done']);
+    expect(events[2]).toMatchObject({
       type: 'citation',
       citation: { reference: { article: '147' } },
     });
-    expect(events[2]).toMatchObject({ warning: 'تنبيه' });
+    expect(events[3]).toMatchObject({ warning: 'تنبيه' });
   });
 
   it('reports a mid-stream error and ends at the terminating done', async () => {
@@ -320,8 +365,30 @@ describe('HttpChatGateway', () => {
       ]),
     ]);
     const events = await collect(gatewayFor(fetch).streamAnswer(request()));
-    expect(events.map((e) => e.type)).toEqual(['token', 'error', 'done']);
-    expect(events[1]).toEqual({ type: 'error', code: 'generation_failed' });
+    expect(events.map((e) => e.type)).toEqual(['accepted', 'token', 'error', 'done']);
+    expect(events[2]).toEqual({ type: 'error', code: 'generation_failed' });
+  });
+
+  it('reports the question taken before anything of the answer', async () => {
+    const { fetch } = fakeFetch([
+      sse([
+        { type: 'stage', stage: 'plan', text: 'جارٍ تحليل الوقائع', elapsed_s: 1 },
+        { type: 'done', message_id: 3, citations: [], warning: null },
+      ]),
+    ]);
+    const events = await collect(gatewayFor(fetch).streamAnswer(request()));
+    // The backend stores the question and names the conversation before the stream opens, so
+    // the sidebar can list it now instead of minutes later, when the answer ends.
+    expect(events[0]).toEqual({ type: 'accepted', conversationId: '135' });
+    expect(events.filter((e) => e.type === 'accepted')).toHaveLength(1);
+  });
+
+  it('reports nothing taken when the ask is refused', async () => {
+    const { fetch } = fakeFetch([
+      json(429, { status_code: 429, message: 'Throttled', data: null }),
+    ]);
+    const events = await collect(gatewayFor(fetch).streamAnswer(request()));
+    expect(events.some((e) => e.type === 'accepted')).toBe(false);
   });
 
   it('ignores malformed and unknown events', async () => {
@@ -336,6 +403,7 @@ describe('HttpChatGateway', () => {
     ]);
     const events = await collect(gatewayFor(fetch).streamAnswer(request()));
     expect(events).toEqual([
+      { type: 'accepted', conversationId: '135' },
       { type: 'token', text: 'x' },
       {
         type: 'done',
@@ -345,6 +413,7 @@ describe('HttpChatGateway', () => {
         usage: null,
         draftRequestId: null,
         corrected: 0,
+        elapsedS: null,
       },
     ]);
   });

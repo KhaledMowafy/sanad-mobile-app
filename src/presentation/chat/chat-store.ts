@@ -22,6 +22,12 @@ const DRAFT_POLL_MS = 4000;
 
 const draftSettled = (draft: DraftDto) => draft.status === 'done' || draft.status === 'failed';
 
+/**
+ * Stamped with the device's clock as it arrives, so the step running is timed between polls
+ * without trusting this clock for anything else.
+ */
+const received = (draft: DraftDto): DraftDto => ({ ...draft, elapsedAt: Date.now() });
+
 export interface ChatState {
   /** Null until the first answer, upload or memo creates the conversation. */
   conversationId: string | null;
@@ -56,8 +62,21 @@ export interface ChatState {
   loadFileCount: () => Promise<void>;
   /** Loads the memos of a reopened conversation. */
   loadDrafts: () => Promise<void>;
-  /** Stops polling. Call when the view goes away. */
+  /**
+   * Takes the conversation as the server has it now, when it holds more than is shown and nothing
+   * is on its way here: an answer finished elsewhere, after this screen was opened.
+   */
+  adoptMessages: (messages: MessageDto[]) => void;
+  /**
+   * Stops polling. Call when the screen goes away. An answer on its way keeps streaming into the
+   * store, which `live-answers` keeps for a screen opened on its conversation later.
+   */
   dispose: () => void;
+  /**
+   * Takes the store back after `dispose`, for a screen opened on this conversation while its
+   * answer was still streaming. Polling starts again.
+   */
+  resume: () => void;
 }
 
 export interface ChatStoreOptions {
@@ -72,7 +91,12 @@ export interface ChatStoreOptions {
   usage?: UsageSnapshotDto | null;
   /** Called once, when a brand new conversation gets its id. */
   onConversationCreated?: (id: string) => void;
-  /** Called when an answer finishes in any way, so the sidebar can refresh. */
+  /**
+   * Called so the conversation list can refresh: when the backend has taken a question or a
+   * document request, and so named the conversation, and when an answer finishes in any way.
+   * Called even after `dispose`: a conversation started here must reach the list from whatever
+   * screen is open.
+   */
   onSettled?: () => void;
   now?: () => Date;
   pollMs?: number;
@@ -107,7 +131,8 @@ export function createChatStore(options: ChatStoreOptions) {
       });
 
     const announce = (id: string) => {
-      if (announced) return;
+      // Once the screen is gone, another conversation is open: it must not be moved to this one.
+      if (announced || disposed) return;
       announced = true;
       options.onConversationCreated?.(id);
     };
@@ -151,7 +176,8 @@ export function createChatStore(options: ChatStoreOptions) {
         set((state) => ({
           drafts: state.drafts.map((draft) => {
             const index = waiting.findIndex((w) => w.id === draft.id);
-            return (index >= 0 ? fresh[index] : null) ?? draft;
+            const update = index >= 0 ? fresh[index] : null;
+            return update ? received(update) : draft;
           }),
         }));
         pollDrafts();
@@ -162,7 +188,7 @@ export function createChatStore(options: ChatStoreOptions) {
     const followDraft = async (id: string) => {
       const draft = await memos.get(id);
       if (disposed || !draft || get().drafts.some((d) => d.id === id)) return;
-      set((state) => ({ drafts: [...state.drafts, draft] }));
+      set((state) => ({ drafts: [...state.drafts, received(draft)] }));
       pollDrafts();
     };
 
@@ -194,7 +220,12 @@ export function createChatStore(options: ChatStoreOptions) {
         attachmentIds: sent.map((a) => a.id),
         ...(templateCode ? { templateCode } : {}),
       });
-      if (disposed) return;
+      if (disposed) {
+        // Left before the reply: the request stands all the same, so its conversation, new or
+        // just named, must still reach the list.
+        if (outcome.ok) options.onSettled?.();
+        return;
+      }
       set({ draftBusy: false });
 
       if (!outcome.ok) {
@@ -204,7 +235,7 @@ export function createChatStore(options: ChatStoreOptions) {
       }
       set((state) => ({
         conversationId: outcome.conversationId,
-        drafts: [...state.drafts, outcome.draft],
+        drafts: [...state.drafts, received(outcome.draft)],
         // The files belong to the memo now, as they would to a question.
         attachments: [],
       }));
@@ -237,6 +268,13 @@ export function createChatStore(options: ChatStoreOptions) {
         draftTimer = null;
       },
 
+      resume: () => {
+        disposed = false;
+        announced = true;
+        poll();
+        pollDrafts();
+      },
+
       detach: (id) =>
         set((state) => ({
           attachments: state.attachments.filter((item) => item.id !== id),
@@ -255,12 +293,20 @@ export function createChatStore(options: ChatStoreOptions) {
         if (disposed) return;
         const known = new Set(get().drafts.map((d) => d.id));
         const loaded = listed
-          .map((draft, index) => full[index] ?? draft)
+          .map((draft, index) => received(full[index] ?? draft))
           // Oldest first, like the thread.
           .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
           .filter((draft) => !known.has(draft.id));
         set((state) => ({ drafts: [...loaded, ...state.drafts] }));
         pollDrafts();
+      },
+
+      adoptMessages: (messages) => {
+        const shown = get().messages;
+        if (get().phase !== 'idle' || messages.length <= shown.length) return;
+        // A message made here and not yet stored would be lost: keep what is shown.
+        if (shown.some((m) => m.id.startsWith('local-'))) return;
+        set({ messages });
       },
 
       loadFileCount: async () => {
@@ -423,10 +469,27 @@ export function createChatStore(options: ChatStoreOptions) {
             },
             signal,
           )) {
-            if (event.type === 'delta') {
+            if (event.type === 'accepted') {
+              // The backend has the question and has named the conversation: it can be listed
+              // now rather than minutes from now, when the answer ends.
+              if (get().conversationId !== event.conversationId) {
+                set({ conversationId: event.conversationId });
+              }
+              announce(event.conversationId);
+              options.onSettled?.();
+            } else if (event.type === 'delta') {
               patchLast((m) => ({ ...m, content: m.content + event.text, stage: null }));
             } else if (event.type === 'stage') {
               patchLast((m) => ({ ...m, stage: event.text }));
+            } else if (event.type === 'steps') {
+              // When the time arrived by the device's clock, so the step running can be timed
+              // between events without trusting this clock for anything else.
+              const at = Date.now();
+              patchLast((m) => ({
+                ...m,
+                steps: [...event.steps],
+                ...(event.elapsedS != null ? { elapsedS: event.elapsedS, elapsedAt: at } : {}),
+              }));
             } else if (event.type === 'citation') {
               patchLast((m) =>
                 m.citations.some((c) => c.id === event.citation.id)
@@ -449,6 +512,8 @@ export function createChatStore(options: ChatStoreOptions) {
                 usage: event.usage,
                 stage: null,
                 ...(event.corrected > 0 ? { corrected: event.corrected } : {}),
+                ...(event.steps?.length ? { steps: [...event.steps] } : {}),
+                ...(event.elapsedS != null ? { elapsedS: event.elapsedS } : {}),
               }));
               adoptUsage(event.snapshot);
               if (event.draftRequestId) void followDraft(event.draftRequestId);

@@ -40,7 +40,7 @@
   },
   "hero": {
     "title": "Legal answers grounded in the text of Egyptian law",
-    "body": "Get an accurate answer grounded in Egyptian law and its articles, and in more than 1000 legal commentaries.",
+    "body": "Get an accurate answer grounded in Egyptian law and its articles, the rulings of the Court of Cassation, the Supreme Constitutional Court and the Supreme Administrative Court, and more than 10,000 legal references.",
     "ask": {
       "title": "Ask Sanadak, get an answer",
       "label": "Write your legal question",
@@ -390,7 +390,9 @@
       "stopped": "The answer was stopped.",
       "retryHint": "Send your question again to retry.",
       "preparing": "Preparing",
-      "corrected": "{count, plural, one {One sentence was} other {# sentences were}} corrected against the articles’ text before sending."
+      "corrected": "{count, plural, one {One sentence was} other {# sentences were}} corrected against the articles’ text before sending.",
+      "pending": "Sanadak is still preparing the answer to this question. It will appear here when it is ready.",
+      "unanswered": "No answer was saved for this question. Send it again if you still need it."
     },
     "citation": {
       "chip": "Show the text of {article} of {law}",
@@ -480,7 +482,7 @@
       "generating": "Writing the document",
       "done": "The document is ready",
       "failed": "The document could not be written",
-      "wait": "This usually takes 1 to 3 minutes. You can stay on the page or come back later.",
+      "wait": "This usually takes 4 to 9 minutes. You can stay on the page or come back later.",
       "download": "Download the Word file",
       "downloadFailed": "The file could not be downloaded. Try again.",
       "show": "Show the text",
@@ -493,7 +495,12 @@
       "showReview": "What the review changed",
       "hideReview": "Hide the review",
       "reviewHint": "The first draft was reviewed, and the document revised for the following:",
-      "corrected": "{count, plural, one {One citation was} other {# citations were}} corrected against the article’s text. What could not be verified is marked «يُملأ»."
+      "corrected": "{count, plural, one {One citation was} other {# citations were}} corrected against the article’s text. What could not be verified is marked «يُملأ».",
+      "stepsLabel": "How the document is being prepared",
+      "took": "Document prepared in {time}",
+      "stoppedAfter": "Stopped after {time}",
+      "typical": "Similar requests have recently taken about {minutes, plural, one {# minute} other {# minutes}}. You can stay on the page or come back later; it will be in this conversation.",
+      "longer": "This one is taking longer than usual and is still being prepared."
     },
     "templates": {
       "contractTitle": "Choose the contract",
@@ -509,6 +516,12 @@
       "wizard": "Sanadak asks for the details one at a time",
       "close": "Close",
       "described": "Describe it in your own words; it is written from the books of forms and the law, and reviewed"
+    },
+    "progress": {
+      "label": "How the answer was prepared",
+      "soFar": "Elapsed:",
+      "took": "Answer prepared in {time}",
+      "count": "{count, plural, one {# step} other {# steps}}"
     }
   },
   "features": {

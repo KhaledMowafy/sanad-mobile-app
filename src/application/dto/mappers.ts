@@ -65,6 +65,18 @@ export function toMessageDto(message: Message): MessageDto {
     usage: message.usage,
     ...(message.stage ? { stage: message.stage } : {}),
     ...(message.corrected ? { corrected: message.corrected } : {}),
+    ...(message.steps?.length
+      ? {
+          steps: message.steps.map((step) => ({
+            key: step.key,
+            text: step.text,
+            startedS: step.startedS,
+            endedS: step.endedS,
+            found: step.found ? { text: step.found.text, items: [...step.found.items] } : null,
+          })),
+        }
+      : {}),
+    ...(message.elapsedS != null ? { elapsedS: message.elapsedS } : {}),
   };
 }
 
@@ -131,6 +143,18 @@ export function toDraftDto(draft: Draft): DraftDto {
     output: draft.output,
     createdAt: draft.createdAt.toISOString(),
     finishedAt: draft.finishedAt?.toISOString() ?? null,
+    steps: draft.steps.map((step) => ({
+      key: step.key,
+      text: step.text,
+      startedS: step.startedS,
+      endedS: step.endedS,
+      found: step.found ? { text: step.found.text, items: [...step.found.items] } : null,
+    })),
+    elapsedS: draft.elapsedS,
+    typicalS: draft.typicalS,
+    wizard: draft.wizard,
+    files: draft.files.map((file) => ({ ...file })),
+    written: draft.written,
   };
 }
 

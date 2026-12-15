@@ -165,6 +165,57 @@ describe('StreamAnswer', () => {
     expect(snapshots).toHaveLength(5);
   });
 
+  it('knows the conversation once the backend has taken the question, before the answer', async () => {
+    const useCase = make(() =>
+      toStream([
+        { type: 'accepted', conversationId: 'c9' },
+        { type: 'stage', text: 'جارٍ تحليل الوقائع', key: 'plan', elapsedS: 2 },
+      ]),
+    );
+    const snapshots = await collect(useCase.execute(request));
+    expect(snapshots[0]).toMatchObject({ conversationId: null, accepted: false });
+    expect(snapshots[1]).toMatchObject({ conversationId: 'c9', accepted: true });
+    expect(snapshots[1]?.message.status).toBe('streaming');
+  });
+
+  it('lists every step with what it found and how long it took', async () => {
+    const useCase = make(() =>
+      toStream([
+        { type: 'stage', text: 'جارٍ تحليل الوقائع', key: 'plan', elapsedS: 2 },
+        { type: 'found', key: 'plan', text: 'المسائل: 2', items: ['أ', 'ب'], elapsedS: 41 },
+        { type: 'stage', text: 'جارٍ البحث', key: 'search', elapsedS: 41 },
+        // A line with no key or time is shown, and not listed as a step.
+        { type: 'stage', text: 'جارٍ شيء ما' },
+        { type: 'stage', text: 'جارٍ عرض الإجابة', key: 'send', elapsedS: 709 },
+        { type: 'token', text: 'الإجابة' },
+        {
+          type: 'done',
+          conversationId: 'c9',
+          messageId: 'srv-1',
+          warning: null,
+          usage: null,
+          draftRequestId: null,
+          corrected: 0,
+          elapsedS: 711,
+        },
+      ]),
+    );
+    const last = (await collect(useCase.execute(request))).at(-1);
+    expect(last?.message.status).toBe('complete');
+    expect(last?.message.elapsedS).toBe(711);
+    expect(last?.message.steps).toEqual([
+      {
+        key: 'plan',
+        text: 'جارٍ تحليل الوقائع',
+        startedS: 2,
+        endedS: 41,
+        found: { text: 'المسائل: 2', items: ['أ', 'ب'] },
+      },
+      { key: 'search', text: 'جارٍ البحث', startedS: 41, endedS: 709, found: null },
+      { key: 'send', text: 'جارٍ عرض الإجابة', startedS: 709, endedS: 711, found: null },
+    ]);
+  });
+
   it('turns a backend error event into an error message and stops reading', async () => {
     const useCase = make(() =>
       toStream([

@@ -1,6 +1,4 @@
 import { ScrollView, StyleSheet, View } from 'react-native';
-import { Compare, Faq, Features, HowItWorks, Pricing, PrivacyPanel } from '@/components/marketing/sections';
-import { Footer } from '@/components/marketing/footer';
 import { HeroAsk } from '@/components/marketing/hero-ask';
 import { LandingHeader } from '@/components/marketing/landing-header';
 import { Banner } from '@/components/ui/banner';
@@ -10,7 +8,10 @@ import { AppText } from '@/components/ui/text';
 import { useT } from '@/i18n/use-t';
 import { useAuth } from '@/stores/auth-store';
 
-/** The welcome page: what the product is, what it does, what it costs, and the way in. */
+/**
+ * The welcome page: what the product is, and a question field to start with. Nothing else: the
+ * way in is the question, and the header's sign-in and sign-up.
+ */
 export default function Welcome() {
   const t = useT('hero');
   const mobile = useT('mobile');
@@ -43,14 +44,6 @@ export default function Welcome() {
             <HeroAsk />
           </View>
         </View>
-
-        <Features />
-        <Compare />
-        <HowItWorks />
-        <Pricing />
-        <PrivacyPanel />
-        <Faq />
-        <Footer />
       </ScrollView>
     </Screen>
   );

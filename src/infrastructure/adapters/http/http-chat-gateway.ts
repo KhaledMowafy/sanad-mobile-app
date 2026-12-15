@@ -18,8 +18,24 @@ export const NEW_CONVERSATION_TITLE = 'محادثة جديدة';
  */
 const streamEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('token'), text: z.string() }),
-  /** Only when the request asks for it (`events: ["stage"]`). `stage` is a key; `text` is shown. */
-  z.object({ type: z.literal('stage'), stage: z.string().nullish(), text: z.string() }),
+  /**
+   * Only when the request asks for it (`events: ["stage"]`). `stage` is a key; `text` is shown;
+   * `elapsed_s` is whole seconds from the ask.
+   */
+  z.object({
+    type: z.literal('stage'),
+    stage: z.string().nullish(),
+    text: z.string(),
+    elapsed_s: z.number().int().nonnegative().nullish(),
+  }),
+  /** Only beside stages (`events: ["stage", "result"]`): what the step `stage` found as it ended. */
+  z.object({
+    type: z.literal('result'),
+    stage: z.string(),
+    text: z.string(),
+    items: z.array(z.string()).max(20).catch([]),
+    elapsed_s: z.number().int().nonnegative().nullish(),
+  }),
   z.object({
     type: z.literal('error'),
     message: z.string().nullish(),
@@ -36,6 +52,8 @@ const streamEventSchema = z.discriminatedUnion('type', [
     draft_request_id: z.number().nullish(),
     /** Each sentence corrected before the answer was sent, as {article, before, after}. */
     corrected: z.array(z.unknown()).nullish(),
+    /** Whole seconds from the ask to the answer sent. */
+    elapsed_s: z.number().int().nonnegative().nullish(),
   }),
 ]);
 
@@ -108,9 +126,10 @@ export class HttpChatGateway implements ChatGateway {
         text: request.content,
         attachments: attachmentIds,
         use_rag: true,
-        // A case answer works for up to a minute before its first word; with stages the screen
-        // says what it is doing, and the answer arrives already checked and corrected.
-        events: ['stage'],
+        // A case answer works for minutes before its first word; with stages the screen says
+        // what it is doing, and the answer arrives already checked and corrected. With results,
+        // each step also says what it found.
+        events: ['stage', 'result'],
         // Sent only when asked: the backend defaults it to false and refuses it with a memo.
         ...(request.reviewContract ? { review_contract: true } : {}),
       },
@@ -120,6 +139,8 @@ export class HttpChatGateway implements ChatGateway {
       yield errorEvent(opened.error);
       return;
     }
+    // The ask is stored and the conversation named before the stream opens.
+    yield { type: 'accepted', conversationId };
 
     // Safe: openStream only returns responses that have a body.
     for await (const payload of readSse(opened.value.body!)) {
@@ -136,7 +157,25 @@ export class HttpChatGateway implements ChatGateway {
       if (event.type === 'token') {
         yield { type: 'token', text: event.text };
       } else if (event.type === 'stage') {
-        if (event.text.trim()) yield { type: 'stage', text: event.text.trim() };
+        if (event.text.trim()) {
+          yield {
+            type: 'stage',
+            text: event.text.trim(),
+            key: event.stage ?? null,
+            elapsedS: event.elapsed_s ?? null,
+          };
+        }
+      } else if (event.type === 'result') {
+        const items = event.items.map((item) => item.trim()).filter(Boolean);
+        if (event.text.trim() || items.length > 0) {
+          yield {
+            type: 'found',
+            key: event.stage,
+            text: event.text.trim(),
+            items,
+            elapsedS: event.elapsed_s ?? null,
+          };
+        }
       } else if (event.type === 'error') {
         // The terminating "done" still follows; StreamAnswer stops reading at the error.
         yield { type: 'error', code: 'generation_failed' };
@@ -156,6 +195,7 @@ export class HttpChatGateway implements ChatGateway {
           usage: toAnswerUsage(event.usage),
           draftRequestId: event.draft_request_id == null ? null : String(event.draft_request_id),
           corrected: event.corrected?.length ?? 0,
+          elapsedS: event.elapsed_s ?? null,
         };
         return;
       }

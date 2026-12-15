@@ -25,7 +25,10 @@ import {
   isInFlight,
   startAssistantMessage,
   stopMessage,
+  withElapsed,
   withFeedback,
+  withFound,
+  withStep,
 } from './message';
 import { avatarInitial, firstName } from './user';
 
@@ -143,6 +146,69 @@ describe('message', () => {
     const rated = withFeedback(base, 'up');
     expect(rated.feedback).toBe('up');
     expect(base.feedback).toBeNull();
+  });
+});
+
+describe('progress steps', () => {
+  const start = () =>
+    startAssistantMessage({ id: 'a', createdAt: new Date('2026-10-15T10:00:00Z') });
+
+  it('ends a step where the next one begins', () => {
+    let m = withStep(start(), { key: 'plan', text: 'جارٍ تحليل الوقائع', atS: 2 });
+    m = withStep(m, { key: 'search', text: 'جارٍ البحث', atS: 42 });
+    expect(m.steps).toEqual([
+      { key: 'plan', text: 'جارٍ تحليل الوقائع', startedS: 2, endedS: 42, found: null },
+      { key: 'search', text: 'جارٍ البحث', startedS: 42, endedS: null, found: null },
+    ]);
+    expect(m.elapsedS).toBe(42);
+  });
+
+  it('keeps a heading being written as one step that is renamed', () => {
+    let m = withStep(start(), { key: 'section', text: 'جارٍ كتابة: الوقائع', atS: 300 });
+    m = withStep(m, { key: 'section', text: 'جارٍ كتابة: التحليل', atS: 340 });
+    expect(m.steps).toEqual([
+      { key: 'section', text: 'جارٍ كتابة: التحليل', startedS: 300, endedS: null, found: null },
+    ]);
+  });
+
+  it('counts any other repeated key as a new step', () => {
+    // A long case writes its last part, then its summary: both are `write`, and both are timed.
+    let m = withStep(start(), { key: 'write', text: 'جارٍ الإجابة عن الأسئلة 7–9', atS: 500 });
+    m = withStep(m, { key: 'write', text: 'جارٍ كتابة الخلاصة', atS: 560 });
+    expect(m.steps?.map((s) => [s.startedS, s.endedS])).toEqual([
+      [500, 560],
+      [560, null],
+    ]);
+  });
+
+  it('puts what was found under the latest step of its key, and drops one with none', () => {
+    let m = withStep(start(), { key: 'part', text: 'الجزء 1', atS: 10 });
+    m = withStep(m, { key: 'write', text: 'كتابة 1', atS: 20 });
+    m = withStep(m, { key: 'part', text: 'الجزء 2', atS: 30 });
+    m = withFound(m, { key: 'part', text: 'الأسئلة 4–6 من 9', items: ['4. سؤال'], atS: 33 });
+    m = withFound(m, { key: 'telepathy', text: 'لا شيء', items: [], atS: 34 });
+    expect(m.steps?.map((s) => s.found)).toEqual([
+      null,
+      null,
+      { text: 'الأسئلة 4–6 من 9', items: ['4. سؤال'] },
+    ]);
+    // The dropped one changes nothing, its time included.
+    expect(m.elapsedS).toBe(33);
+  });
+
+  it('ends the running step when the answer is sent, and keeps every step after', () => {
+    let m = withStep(start(), { key: 'plan', text: 'جارٍ التحليل', atS: 2 });
+    m = withStep(m, { key: 'send', text: 'جارٍ عرض الإجابة', atS: 709 });
+    m = completeMessage(withElapsed(m, 711));
+    expect(m.elapsedS).toBe(711);
+    expect(m.steps?.at(-1)).toMatchObject({ key: 'send', startedS: 709, endedS: 711 });
+    expect(m.steps).toHaveLength(2);
+  });
+
+  it('never ends a step before it began', () => {
+    let m = withStep(start(), { key: 'plan', text: 'جارٍ التحليل', atS: 40 });
+    m = withElapsed(m, 39);
+    expect(m.steps?.[0]?.endedS).toBe(40);
   });
 });
 

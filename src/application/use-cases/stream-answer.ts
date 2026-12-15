@@ -9,7 +9,10 @@ import {
   stopMessage,
   withId,
   withCorrected,
+  withElapsed,
+  withFound,
   withStage,
+  withStep,
   withUsage,
   withWarning,
   type Message,
@@ -28,6 +31,8 @@ export interface StreamSnapshot {
   readonly usage: UsageSnapshot | null;
   /** Set on the turn that finishes a contract wizard. */
   readonly draftRequestId: string | null;
+  /** True once the backend has taken the question, and so named the conversation. */
+  readonly accepted: boolean;
 }
 
 export const STREAM_CLOSED_ERROR = 'stream_closed';
@@ -55,11 +60,13 @@ export class StreamAnswer {
     let conversationId = request.conversationId;
     let usage: UsageSnapshot | null = null;
     let draftRequestId: string | null = null;
+    let accepted = false;
     const snapshot = (): StreamSnapshot => ({
       message: toMessageDto(message),
       conversationId,
       usage,
       draftRequestId,
+      accepted,
     });
 
     yield snapshot();
@@ -68,11 +75,31 @@ export class StreamAnswer {
       for await (const event of this.gateway.streamAnswer(request, signal)) {
         if (signal?.aborted) break;
         switch (event.type) {
+          case 'accepted':
+            conversationId = event.conversationId;
+            accepted = true;
+            break;
           case 'token':
             message = appendToken(message, event.text);
             break;
           case 'stage':
             message = withStage(message, event.text);
+            // A step needs its key and its time; a bare line is shown and not listed.
+            if (event.key && event.elapsedS != null) {
+              message = withStep(message, {
+                key: event.key,
+                text: event.text,
+                atS: event.elapsedS,
+              });
+            }
+            break;
+          case 'found':
+            message = withFound(message, {
+              key: event.key,
+              text: event.text,
+              items: event.items,
+              atS: event.elapsedS ?? message.elapsedS ?? 0,
+            });
             break;
           case 'citation':
             message = addCitation(message, event.citation);
@@ -82,6 +109,7 @@ export class StreamAnswer {
             break;
           case 'done':
             conversationId = event.conversationId;
+            if (event.elapsedS != null) message = withElapsed(message, event.elapsedS);
             message = completeMessage(withWarning(message, event.warning));
             if (event.corrected > 0) message = withCorrected(message, event.corrected);
             draftRequestId = event.draftRequestId;

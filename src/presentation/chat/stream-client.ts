@@ -19,7 +19,13 @@ export class ChatStreamError extends Error {
  * the part of the text the screen has not seen; citations and references are sent once each.
  */
 function diff(
-  previous: { length: number; citations: number; references: number; stage: string | null },
+  previous: {
+    length: number;
+    citations: number;
+    references: number;
+    stage: string | null;
+    steps: string;
+  },
   snapshot: StreamSnapshot,
 ): ChatStreamEvent[] {
   const { message } = snapshot;
@@ -29,6 +35,13 @@ function diff(
     events.push({ type: 'stage', text: stage });
     previous.stage = stage;
   }
+  // A few dozen short steps at most: sent whole when any of them changed, so the screen never
+  // has to merge.
+  const steps = JSON.stringify(message.steps ?? []);
+  if (steps !== previous.steps && message.steps?.length) {
+    events.push({ type: 'steps', steps: message.steps, elapsedS: message.elapsedS ?? null });
+  }
+  previous.steps = steps;
   if (message.content.length > previous.length) {
     events.push({ type: 'delta', text: message.content.slice(previous.length) });
   }
@@ -63,10 +76,21 @@ export async function* streamChat(
     throw new ChatStreamError(Object.values(fields)[0] ?? 'invalid_request');
   }
 
-  const seen = { length: 0, citations: 0, references: 0, stage: null as string | null };
+  const seen = {
+    length: 0,
+    citations: 0,
+    references: 0,
+    stage: null as string | null,
+    steps: '[]',
+    accepted: false,
+  };
   yield { type: 'start', conversationId: request.conversationId };
 
   for await (const snapshot of streamAnswer.execute(prepared.value.request, signal)) {
+    if (snapshot.accepted && !seen.accepted && snapshot.conversationId) {
+      seen.accepted = true;
+      yield { type: 'accepted', conversationId: snapshot.conversationId };
+    }
     for (const event of diff(seen, snapshot)) yield event;
 
     const { message } = snapshot;
@@ -82,6 +106,8 @@ export async function* streamChat(
         snapshot: snapshot.usage,
         draftRequestId: snapshot.draftRequestId,
         corrected: message.corrected ?? 0,
+        elapsedS: message.elapsedS ?? null,
+        steps: message.steps ?? [],
       };
     }
   }

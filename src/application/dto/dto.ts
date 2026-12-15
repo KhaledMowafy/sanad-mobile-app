@@ -61,6 +61,23 @@ export interface MessageDto {
   stage?: string | null;
   /** Sentences corrected against the articles' text before the answer was sent. */
   corrected?: number;
+  /** Every step the answer went through, with what it found; only on one streamed here. */
+  steps?: ProgressStepDto[];
+  /** Seconds from the ask to the latest step event; once sent, how long the answer took. */
+  elapsedS?: number | null;
+  /**
+   * The browser's clock (ms) when `elapsedS` arrived, so the running step can be timed between
+   * events. Set by the browser store only; never sent by a server.
+   */
+  elapsedAt?: number;
+}
+
+export interface ProgressStepDto {
+  key: string;
+  text: string;
+  startedS: number;
+  endedS: number | null;
+  found: { text: string; items: string[] } | null;
 }
 
 export interface ChatAttachmentDto {
@@ -98,6 +115,20 @@ export interface DraftDto {
   output: string | null;
   createdAt: string;
   finishedAt: string | null;
+  /** Every step it went through, with what each found. */
+  steps: ProgressStepDto[];
+  /** Seconds from the request, as the backend counts them; its whole time once it ended. */
+  elapsedS: number | null;
+  /** While it runs: how long drafts like it took lately, or null. */
+  typicalS: number | null;
+  /** Queued by the contract wizard: its request is already in the conversation as answers. */
+  wizard: boolean;
+  /** The conversation's files it was asked with. */
+  files: AttachmentDto[];
+  /** Whether there is a text: a draft can end done with none, the reason in `warning`. */
+  written: boolean;
+  /** The browser's clock (ms) when `elapsedS` arrived. Set by the browser store only. */
+  elapsedAt?: number;
 }
 
 export interface ConversationSummaryDto {

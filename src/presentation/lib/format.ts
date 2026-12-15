@@ -28,6 +28,26 @@ export function formatDate(iso: string, locale: string): string {
   }).format(new Date(iso));
 }
 
+/** 75 → "1:15", 3725 → "1:02:05": how long a step or an answer took, Western digits. */
+export function formatDuration(seconds: number): string {
+  const total = Math.max(0, Math.floor(seconds));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const rest = total % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return hours > 0 ? `${hours}:${pad(minutes)}:${pad(rest)}` : `${minutes}:${pad(rest)}`;
+}
+
+const IN_PROGRESS = /(^|،\s*)جار[ٍ]?\s+/gu;
+
+/**
+ * A step's text once it is done: «جارٍ تحليل الوقائع» becomes «تحليل الوقائع», and «اكتملت
+ * المراجعة، جارٍ عرض الإجابة» becomes «اكتملت المراجعة، عرض الإجابة».
+ */
+export function finishedStep(text: string): string {
+  return text.replace(IN_PROGRESS, '$1');
+}
+
 /** "12,345": Western digits and a comma, whatever the locale. */
 export function formatNumber(value: number): string {
   return new Intl.NumberFormat('en-US').format(value);

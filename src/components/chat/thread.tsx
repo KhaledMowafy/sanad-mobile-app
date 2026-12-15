@@ -1,7 +1,11 @@
 import { useEffect, useRef } from 'react';
-import { FlatList, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, FlatList, StyleSheet, View } from 'react-native';
 import type { DraftDto, MessageDto } from '@/application/dto/dto';
-import { AssistantMessage, UserMessage } from './messages';
+import { Banner } from '@/components/ui/banner';
+import { AppText } from '@/components/ui/text';
+import { useT } from '@/i18n/use-t';
+import { useTheme } from '@/theme/theme';
+import { AssistantMessage, DraftRequest, UserMessage } from './messages';
 import { DraftCard } from './draft-card';
 
 type Entry = { kind: 'message'; message: MessageDto } | { kind: 'draft'; draft: DraftDto };
@@ -27,12 +31,28 @@ const keyOf = (entry: Entry) => (entry.kind === 'draft' ? `draft-${entry.draft.i
  * The conversation, oldest first. While an answer streams the list follows the newest text, but
  * only if the reader was already at the bottom: scrolling up to read stops it.
  */
-export function Thread({ messages, drafts = [] }: { messages: MessageDto[]; drafts?: DraftDto[] }) {
+export function Thread({
+  messages,
+  drafts = [],
+  pending = null,
+}: {
+  messages: MessageDto[];
+  drafts?: DraftDto[];
+  /**
+   * The last question has no answer stored: 'preparing' while one may still be on its way (asked
+   * from a screen since left), 'lost' once it is too old for that.
+   */
+  pending?: 'preparing' | 'lost' | null;
+}) {
+  const t = useT('chat.message');
+  const { colors } = useTheme();
   const list = useRef<FlatList<Entry>>(null);
   const atBottom = useRef(true);
   const last = messages.at(-1);
   const entries = timeline(messages, drafts);
-  const signal = `${messages.length}:${last?.content.length ?? 0}:${drafts.map((d) => d.status).join()}`;
+  const signal = `${messages.length}:${last?.content.length ?? 0}:${drafts
+    .map((d) => `${d.status}.${d.steps.length}`)
+    .join()}:${pending ?? ''}`;
 
   useEffect(() => {
     if (atBottom.current) list.current?.scrollToEnd({ animated: false });
@@ -59,9 +79,26 @@ export function Thread({ messages, drafts = [] }: { messages: MessageDto[]; draf
       onContentSizeChange={() => {
         if (atBottom.current) list.current?.scrollToEnd({ animated: false });
       }}
+      ListFooterComponent={
+        pending === 'preparing' ? (
+          <View accessibilityLiveRegion="polite" style={styles.pending}>
+            <ActivityIndicator size="small" color={colors.primary} />
+            <AppText variant="small" tone="muted" style={styles.pendingText}>
+              {t('pending')}
+            </AppText>
+          </View>
+        ) : pending === 'lost' ? (
+          <View style={styles.lost}>
+            <Banner tone="warning">{t('unanswered')}</Banner>
+          </View>
+        ) : undefined
+      }
       renderItem={({ item }) =>
         item.kind === 'draft' ? (
-          <DraftCard draft={item.draft} />
+          <View style={styles.draft}>
+            <DraftRequest draft={item.draft} />
+            <DraftCard draft={item.draft} />
+          </View>
         ) : item.message.role === 'user' ? (
           <UserMessage message={item.message} />
         ) : (
@@ -75,4 +112,8 @@ export function Thread({ messages, drafts = [] }: { messages: MessageDto[]; draf
 const styles = StyleSheet.create({
   content: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 16 },
   gap: { height: 24 },
+  draft: { gap: 24 },
+  pending: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 24 },
+  pendingText: { flex: 1 },
+  lost: { marginTop: 24 },
 });

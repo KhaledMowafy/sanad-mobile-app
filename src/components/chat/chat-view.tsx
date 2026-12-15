@@ -1,5 +1,5 @@
 import { List, Plus } from 'phosphor-react-native';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStore } from 'zustand';
@@ -8,8 +8,10 @@ import { IconButton } from '@/components/ui/icon-button';
 import { AppText } from '@/components/ui/text';
 import { isWizardTemplate, type TemplateGroup } from '@/domain/entities/template';
 import { useT } from '@/i18n/use-t';
+import { getContainer } from '@/infrastructure/di/container';
 import { createChatStore, type ChatStore } from '@/presentation/chat/chat-store';
 import { ASK_MODE, type ComposerMode } from '@/presentation/chat/composer-mode';
+import { streamingFor, trackStreaming } from '@/presentation/chat/live-answers';
 import { streamChat } from '@/presentation/chat/stream-client';
 import { useConversations } from '@/stores/conversations-store';
 import { useLimits } from '@/stores/limits-store';
@@ -19,6 +21,27 @@ import { Composer } from './composer';
 import { EmptyState } from './empty-state';
 import { TemplatePicker } from './template-picker';
 import { Thread } from './thread';
+
+/**
+ * How long a question without a stored answer may still be getting one. The longest case answer
+ * is a few minutes; past this, none is coming.
+ */
+const ANSWER_WAIT_MS = 15 * 60 * 1000;
+/** How often a conversation reopened while its answer is prepared elsewhere is read again. */
+const ANSWER_POLL_MS = 8000;
+
+/** Whether `deadline` (ms) has passed, re-read once when it does. Null without a deadline. */
+function usePast(deadline: number | null): boolean | null {
+  const subscribe = useCallback(
+    (notify: () => void) => {
+      if (deadline === null) return () => {};
+      const id = setTimeout(notify, Math.max(0, deadline - Date.now()) + 50);
+      return () => clearTimeout(id);
+    },
+    [deadline],
+  );
+  return useSyncExternalStore(subscribe, () => (deadline === null ? null : Date.now() >= deadline));
+}
 
 /**
  * One conversation, or the empty state when there is none yet. The store is created once per
@@ -50,8 +73,13 @@ export function ChatView({
   const openSidebar = useUi((s) => s.openSidebar);
   const refreshHistory = useConversations((s) => s.refresh);
 
-  const [store] = useState<ChatStore>(() =>
-    createChatStore({
+  // An answer still streaming for this conversation, from a screen since left: it is shown again,
+  // with the steps and text that came meanwhile, instead of the server's copy, which has only the
+  // question until the answer ends (`live-answers`).
+  const [kept] = useState(() => streamingFor(conversationId));
+  const [store] = useState<ChatStore>(() => {
+    if (kept) return kept;
+    const created = createChatStore({
       conversationId,
       messages: initialMessages,
       locale,
@@ -61,8 +89,10 @@ export function ChatView({
       onConversationCreated,
       // Pulls the new or re-ordered conversation into the sidebar.
       onSettled: () => void refreshHistory(),
-    }),
-  );
+    });
+    trackStreaming(created);
+    return created;
+  });
 
   const messages = useStore(store, (s) => s.messages);
   const phase = useStore(store, (s) => s.phase);
@@ -74,13 +104,43 @@ export function ChatView({
   const draftBusy = useStore(store, (s) => s.draftBusy);
   const draftError = useStore(store, (s) => s.draftError);
   const currentUsage = useStore(store, (s) => s.usage);
+  const id = useStore(store, (s) => s.conversationId);
   const streaming = phase === 'streaming';
 
   useEffect(() => {
+    if (store === kept) store.getState().resume();
     void store.getState().loadDrafts();
     void store.getState().loadFileCount();
     return () => store.getState().dispose();
-  }, [store]);
+  }, [store, kept]);
+  useEffect(() => {
+    store.getState().adoptMessages(initialMessages);
+  }, [store, initialMessages]);
+
+  // A conversation reopened while its last question is answered from a screen since left, or
+  // after the app was closed: the backend stores the answer when it is done, so the conversation
+  // is read again until then.
+  const last = messages.at(-1);
+  const unanswered =
+    !streaming &&
+    last?.role === 'user' &&
+    /^\d+$/.test(last.id) &&
+    !drafts.some((draft) => draft.createdAt > last.createdAt)
+      ? last
+      : null;
+  const past = usePast(unanswered ? Date.parse(unanswered.createdAt) + ANSWER_WAIT_MS : null);
+  const pending = unanswered && past !== null ? (past ? 'lost' : 'preparing') : null;
+  useEffect(() => {
+    if (pending !== 'preparing' || id === null) return;
+    const timer = setInterval(() => {
+      void getContainer()
+        .useCases.getConversation.execute(id)
+        .then((result) => {
+          if (result.ok) store.getState().adoptMessages(result.value.messages);
+        });
+    }, ANSWER_POLL_MS);
+    return () => clearInterval(timer);
+  }, [pending, id, store]);
 
   const [mode, setMode] = useState<ComposerMode>(ASK_MODE);
   const [picker, setPicker] = useState<{ open: boolean; group: TemplateGroup | null }>({
@@ -165,7 +225,7 @@ export function ChatView({
           </ScrollView>
         ) : (
           <>
-            <Thread messages={messages} drafts={drafts} />
+            <Thread messages={messages} drafts={drafts} pending={pending} />
             <View style={[styles.dock, { paddingBottom: keyboard ? 8 : Math.max(insets.bottom, 12) }]}>{composer}</View>
           </>
         )}

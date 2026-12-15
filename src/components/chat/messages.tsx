@@ -1,8 +1,8 @@
 import * as Clipboard from 'expo-clipboard';
 import { Check, Copy, File as FileIcon, ListChecks } from 'phosphor-react-native';
 import { memo, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, StyleSheet, View } from 'react-native';
-import type { MessageDto } from '@/application/dto/dto';
+import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import type { AttachmentDto, DraftDto, MessageDto } from '@/application/dto/dto';
 import { Banner } from '@/components/ui/banner';
 import { AppText } from '@/components/ui/text';
 import { withoutReferenceBlocks, withoutSourcesBlock } from '@/domain/services/answer-text';
@@ -13,25 +13,46 @@ import { useTheme } from '@/theme/theme';
 import { radius } from '@/theme/tokens';
 import { AnswerMarkdown } from './answer-markdown';
 import { CitationList } from './citation-list';
+import { ProgressSteps } from './progress-steps';
 import { ReferenceList } from './reference-list';
 
 const ICON = require('../../../assets/brand/app-icon-sm.png');
 
-/** The person's own question, with the files that went with it. */
-export const UserMessage = memo(function UserMessage({ message }: { message: MessageDto }) {
+/** A long request scrolls inside its bubble rather than pushing the conversation off the screen. */
+const LONG_REQUEST_CHARS = 1500;
+
+/** What the person sent, with the files that went with it. */
+function UserBubble({
+  text,
+  attachments,
+  createdAt,
+}: {
+  text: string;
+  attachments: readonly AttachmentDto[];
+  createdAt: string;
+}) {
   const t = useT('chat');
   const files = useT('chat.composer.attachments');
   const { colors, locale } = useTheme();
+  const body = text ? (
+    <AppText accessibilityLabel={`${t('message.yourMessage')}: ${text}`} selectable>
+      {text}
+    </AppText>
+  ) : null;
 
   return (
     <View style={styles.userWrap}>
       <View style={[styles.userBubble, { backgroundColor: colors.userBubble, borderColor: colors.border }]}>
-        <AppText accessibilityLabel={`${t('message.yourMessage')}: ${message.content}`} selectable>
-          {message.content}
-        </AppText>
-        {message.attachments.length > 0 ? (
+        {body && text.length > LONG_REQUEST_CHARS ? (
+          <ScrollView nestedScrollEnabled style={styles.long}>
+            {body}
+          </ScrollView>
+        ) : (
+          body
+        )}
+        {attachments.length > 0 ? (
           <View style={styles.files}>
-            {message.attachments.map((file) => {
+            {attachments.map((file) => {
               const pasted = pastedTextNumber(file.name);
               return (
                 <View key={file.id} style={[styles.file, { borderColor: colors.borderStrong }]}>
@@ -46,10 +67,25 @@ export const UserMessage = memo(function UserMessage({ message }: { message: Mes
         ) : null}
       </View>
       <AppText variant="caption" tone="subtle" style={styles.time}>
-        {formatTime(message.createdAt, locale)}
+        {formatTime(createdAt, locale)}
       </AppText>
     </View>
   );
+}
+
+/** The person's own question, with the files that went with it. */
+export const UserMessage = memo(function UserMessage({ message }: { message: MessageDto }) {
+  return <UserBubble text={message.content} attachments={message.attachments} createdAt={message.createdAt} />;
+});
+
+/**
+ * What the person asked a document with, as their own message: the text as they typed it, line
+ * breaks kept, and the files sent with it. A wizard's request is its answers, already above.
+ */
+export const DraftRequest = memo(function DraftRequest({ draft }: { draft: DraftDto }) {
+  const text = draft.prompt.trim();
+  if (draft.wizard || (!text && draft.files.length === 0)) return null;
+  return <UserBubble text={text} attachments={draft.files} createdAt={draft.createdAt} />;
 });
 
 function Action({
@@ -131,9 +167,11 @@ export const AssistantMessage = memo(function AssistantMessage({ message }: { me
         )}
       </View>
 
+      <ProgressSteps message={message} hasText={hasText} />
+
       {hasText ? (
         <AnswerMarkdown>{text}</AnswerMarkdown>
-      ) : streaming && message.stage ? (
+      ) : message.steps?.length ? null : streaming && message.stage ? (
         // A case is analysed for up to a minute before its first word: say which step it is at.
         <AppText variant="small" tone="muted" accessibilityLiveRegion="polite">
           {message.stage}
@@ -150,6 +188,11 @@ export const AssistantMessage = memo(function AssistantMessage({ message }: { me
         <Banner tone="warning">
           {`${t('message.warning')}: ${message.warning}`}
         </Banner>
+      ) : null}
+
+      {message.status === 'complete' && !hasText && !message.warning ? (
+        // Stored with nothing in it: an answer that failed before failures were written down.
+        <Banner tone="warning">{t('message.unanswered')}</Banner>
       ) : null}
 
       {message.status === 'error' ? (
@@ -248,6 +291,7 @@ const styles = StyleSheet.create({
     maxWidth: 200,
   },
   fileName: { flexShrink: 1 },
+  long: { maxHeight: 320 },
   time: { paddingHorizontal: 4 },
   answer: { gap: 12 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 8 },

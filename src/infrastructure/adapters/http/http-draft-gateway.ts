@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { AppError } from '@/application/errors';
 import type { DraftDownload, DraftGateway } from '@/application/ports/drafts';
 import { ok, type Result } from '@/application/result';
-import type { Draft, DraftStatus } from '@/domain/entities/draft';
+import { draftSteps, type Draft, type DraftEvent, type DraftStatus } from '@/domain/entities/draft';
 import type { Message } from '@/domain/entities/message';
 import type { ApiClient } from '@/infrastructure/http/api-client';
 import { apiMessageSchema } from '@/infrastructure/http/api-schemas';
@@ -22,8 +22,53 @@ const apiDraftSchema = z.looseObject({
   output: z.string().nullish(),
   created_at: z.string(),
   finished_at: z.string().nullish(),
+  /** Seconds from the request, on the server's clock; its whole time once it ended. */
+  elapsed_s: z.number().nullish(),
+  /** While it runs: the median time of recent drafts like it, or null. */
+  typical_s: z.number().nullish(),
+  /** Queued by the contract wizard at its last answer. */
+  wizard: z.boolean().nullish(),
+  /** The conversation's files it was asked with. */
+  chat_files: z
+    .array(z.looseObject({ id: z.number(), filename: z.string(), kind: z.string().nullish() }))
+    .nullish(),
+  /** Whether there is a text; absent from an older backend, then judged by `output`. */
+  written: z.boolean().nullish(),
 });
 type ApiDraft = z.infer<typeof apiDraftSchema>;
+
+/** `facts.events`: the steps in the chat stream's shape. One that does not fit is skipped. */
+const apiEventSchema = z.looseObject({
+  type: z.enum(['stage', 'result']),
+  stage: z.string(),
+  text: z.string().nullish(),
+  items: z.array(z.unknown()).nullish(),
+  elapsed_s: z.number().nullish(),
+});
+
+function eventsOf(facts: unknown): DraftEvent[] {
+  if (!facts || typeof facts !== 'object') return [];
+  const events = (facts as Record<string, unknown>).events;
+  if (!Array.isArray(events)) return [];
+  const out: DraftEvent[] = [];
+  let atS = 0;
+  for (const raw of events) {
+    const parsed = apiEventSchema.safeParse(raw);
+    if (!parsed.success) continue;
+    const event = parsed.data;
+    const text = event.text?.trim() ?? '';
+    const items = (event.items ?? [])
+      .filter((item): item is string => typeof item === 'string')
+      .map((item) => item.trim())
+      .filter(Boolean);
+    if (event.type === 'stage' && !text) continue;
+    if (event.type === 'result' && !text && items.length === 0) continue;
+    // A result recorded without a time belongs to the step before it.
+    atS = event.elapsed_s ?? atS;
+    out.push({ type: event.type, key: event.stage, text, items, atS });
+  }
+  return out;
+}
 
 const wizardStartSchema = z.looseObject({
   session_id: z.number(),
@@ -60,6 +105,9 @@ function stageOf(facts: unknown): string | null {
 }
 
 export function toDraft(api: ApiDraft): Draft {
+  const status = STATUSES[api.status.toUpperCase()] ?? 'generating';
+  const ended = status === 'done' || status === 'failed';
+  const progress = draftSteps(eventsOf(api.facts), ended, api.elapsed_s ?? null);
   return {
     id: String(api.id),
     conversationId: api.conversation == null ? null : String(api.conversation),
@@ -71,12 +119,24 @@ export function toDraft(api: ApiDraft): Draft {
     corrected: correctedOf(api.facts),
     prompt: api.prompt ?? '',
     // An unknown status is treated as still working: the card keeps polling, never wrongly done.
-    status: STATUSES[api.status.toUpperCase()] ?? 'generating',
+    status,
     error: api.error?.trim() || null,
     warning: factOf(api.facts, 'warning'),
     output: api.output?.trim() ? api.output : null,
     createdAt: new Date(api.created_at),
     finishedAt: api.finished_at ? new Date(api.finished_at) : null,
+    steps: progress.steps,
+    elapsedS: progress.elapsedS,
+    typicalS: ended ? null : (api.typical_s ?? null),
+    wizard: api.wizard === true,
+    // An older backend does not say; then a done draft is taken as written, as it was shown.
+    written: api.written ?? status === 'done',
+    files: (api.chat_files ?? []).map((file) => ({
+      id: String(file.id),
+      name: file.filename,
+      mimeType: '',
+      sizeBytes: 0,
+    })),
   };
 }
 

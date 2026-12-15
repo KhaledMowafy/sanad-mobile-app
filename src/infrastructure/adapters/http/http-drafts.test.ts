@@ -139,6 +139,111 @@ describe('HttpDraftGateway', () => {
     expect(await gateway.get('31')).toMatchObject({ ok: true, value: { stage: null } });
   });
 
+  it('folds the steps it went through, each with what it found and when', async () => {
+    const events = [
+      { type: 'stage', stage: 'read', text: 'جارٍ قراءة المرفقات', elapsed_s: 0 },
+      {
+        type: 'result',
+        stage: 'read',
+        text: 'الملفات المقروءة: 1',
+        items: ['نص ملصق 1', 7],
+        elapsed_s: 3,
+      },
+      { type: 'stage', stage: 'plan', text: 'جارٍ تحديد مسائل الدفاع', elapsed_s: 4 },
+      // Not a step: skipped rather than shown wrong.
+      { type: 'stage', text: 'بلا مفتاح' },
+      { type: 'stage', stage: 'write', text: '  ', elapsed_s: 5 },
+    ];
+    const { fetch } = fakeFetch([
+      json(
+        200,
+        envelope(
+          rawDraft({
+            status: 'GENERATING',
+            facts: { events },
+            elapsed_s: 40,
+            typical_s: 300,
+            wizard: false,
+            chat_files: [{ id: 7, filename: 'pasted-text-1.txt', kind: 'TEXT' }],
+          }),
+        ),
+      ),
+    ]);
+    const result = await new HttpDraftGateway(clientFor(fetch)).get('31');
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        elapsedS: 40,
+        typicalS: 300,
+        wizard: false,
+        written: false,
+        files: [{ id: '7', name: 'pasted-text-1.txt' }],
+        steps: [
+          {
+            key: 'read',
+            text: 'جارٍ قراءة المرفقات',
+            startedS: 0,
+            endedS: 4,
+            found: { text: 'الملفات المقروءة: 1', items: ['نص ملصق 1'] },
+          },
+          { key: 'plan', text: 'جارٍ تحديد مسائل الدفاع', startedS: 4, endedS: null, found: null },
+        ],
+      },
+    });
+  });
+
+  it('closes the open step when the draft ends, and has no estimate then', async () => {
+    const { fetch } = fakeFetch([
+      json(
+        200,
+        envelope(
+          rawDraft({
+            status: 'FAILED',
+            error: 'تعذّر إعداد المستند بسبب خطأ في الخادم. (AcceleratorError)',
+            facts: {
+              events: [{ type: 'stage', stage: 'write', text: 'جارٍ كتابة', elapsed_s: 9 }],
+            },
+            elapsed_s: 70,
+            typical_s: 300,
+            finished_at: '2026-10-15T10:01:10Z',
+          }),
+        ),
+      ),
+    ]);
+    const result = await new HttpDraftGateway(clientFor(fetch)).get('31');
+    expect(result).toMatchObject({
+      ok: true,
+      value: { typicalS: null, elapsedS: 70, steps: [{ key: 'write', startedS: 9, endedS: 70 }] },
+    });
+  });
+
+  it('tells a done draft with no text from a written one', async () => {
+    const { fetch } = fakeFetch([
+      json(200, envelope(rawDraft({ status: 'DONE', written: false, facts: { warning: 'x' } }))),
+      json(200, envelope(rawDraft({ status: 'DONE', written: true }))),
+      // An older backend does not say: a done draft is taken as written, as it was shown.
+      json(200, envelope(rawDraft({ status: 'DONE' }))),
+      json(200, envelope(rawDraft({ status: 'GENERATING' }))),
+    ]);
+    const gateway = new HttpDraftGateway(clientFor(fetch));
+    const written = async () => {
+      const result = await gateway.get('31');
+      return result.ok ? result.value.written : null;
+    };
+    expect([await written(), await written(), await written(), await written()]).toEqual([
+      false,
+      true,
+      true,
+      false,
+    ]);
+  });
+
+  it('marks a draft the contract wizard queued', async () => {
+    const { fetch } = fakeFetch([json(200, envelope(rawDraft({ wizard: true })))]);
+    const result = await new HttpDraftGateway(clientFor(fetch)).get('31');
+    expect(result).toMatchObject({ ok: true, value: { wizard: true, steps: [], files: [] } });
+  });
+
   it('lists the memos of one conversation from the paginated envelope', async () => {
     const { fetch, calls } = fakeFetch([
       json(200, envelope([rawDraft(), rawDraft({ id: 30 })], { next: null, previous: null })),
