@@ -232,8 +232,8 @@ describe('HttpBillingGateway', () => {
 
   it('starts a checkout with a plan or a pack and the chosen method, never an amount', async () => {
     const { fetch, calls } = fakeFetch([
-      json(201, envelope({ payment_id: 17, checkout_url: 'https://eg.checkout.paymob.com/?x=1' })),
-      json(201, envelope({ payment_id: 18, checkout_url: 'https://eg.checkout.paymob.com/?x=2' })),
+      json(201, envelope({ payment_id: 17, checkout_url: 'https://payments.kashier.io/session/s1' })),
+      json(201, envelope({ payment_id: 18, checkout_url: 'https://payments.kashier.io/session/s2' })),
     ]);
     const useCase = new StartCheckout(new HttpBillingGateway(clientFor(fetch)));
 
@@ -245,7 +245,7 @@ describe('HttpBillingGateway', () => {
     expect(calls[1]?.body).toEqual({ pack: 'topup-500k', method: 'wallet' });
     expect(plan).toEqual({
       ok: true,
-      value: { paymentId: '17', checkoutUrl: 'https://eg.checkout.paymob.com/?x=1' },
+      value: { paymentId: '17', checkoutUrl: 'https://payments.kashier.io/session/s1' },
     });
     expect(pack.ok && pack.value.paymentId).toBe('18');
   });

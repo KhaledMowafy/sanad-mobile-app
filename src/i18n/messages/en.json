@@ -763,7 +763,7 @@
       "disabled": "Plans and payments are not switched on yet.",
       "staff": "Your account is not limited by a plan, so there is nothing to pay.",
       "redirecting": "Taking you to the secure payment page",
-      "secure": "You pay on Paymob's secure page. Your card details never reach Sanadak."
+      "secure": "You pay on the secure page of a licensed payment gateway. Your card details never reach Sanadak."
     },
     "errors": {
       "invalid": "The payment could not be started. This method or plan may not be available to your account, or payments are not switched on yet.",
