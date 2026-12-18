@@ -1,23 +1,33 @@
 import { create } from 'zustand';
 import type { UserDto } from '@/application/dto/dto';
-import { getContainer, onSessionExpired } from '@/infrastructure/di/container';
+import { getContainer, onPhoneRequired, onSessionExpired } from '@/infrastructure/di/container';
+import { afterPhoneRefusal, statusFor, type AuthStatus } from '@/presentation/auth/session-status';
 
-export type AuthStatus = 'loading' | 'signedIn' | 'signedOut' | 'unavailable';
+export type { AuthStatus } from '@/presentation/auth/session-status';
 
 interface AuthState {
   status: AuthStatus;
   user: UserDto | null;
   /** Reads the saved session and asks the backend who it belongs to. */
   bootstrap: () => Promise<void>;
+  /** A signed-in account; one without a confirmed number goes to the screen that adds one. */
   setUser: (user: UserDto) => void;
+  /** Reads the account again (with its usage). Keeps what it has if the backend cannot answer. */
+  refresh: () => Promise<void>;
   signOut: () => Promise<void>;
   /** Deletes the account for good. True when it is gone and the session is cleared. */
   deleteAccount: () => Promise<boolean>;
 }
 
-export const useAuth = create<AuthState>((set) => {
+export const useAuth = create<AuthState>((set, get) => {
   // A refresh token the backend refuses ends the session wherever the person is.
   onSessionExpired(() => set({ status: 'signedOut', user: null }));
+  // Any request refused for want of a phone number, from any screen, closes the app around the
+  // screen that adds one. This is what catches a session that was signed in before phones.
+  onPhoneRequired(() => {
+    const next = afterPhoneRefusal(get());
+    if (next) set(next);
+  });
 
   return {
     status: 'loading',
@@ -30,10 +40,15 @@ export const useAuth = create<AuthState>((set) => {
         set({ status: 'unavailable', user: null });
         return;
       }
-      set(result.value ? { status: 'signedIn', user: result.value } : { status: 'signedOut', user: null });
+      set({ status: statusFor(result.value), user: result.value });
     },
 
-    setUser: (user) => set({ status: 'signedIn', user }),
+    setUser: (user) => set({ status: statusFor(user), user }),
+
+    refresh: async () => {
+      const result = await getContainer().useCases.getCurrentUser.execute();
+      if (result.ok && result.value) set({ status: statusFor(result.value), user: result.value });
+    },
 
     deleteAccount: async () => {
       const result = await getContainer().useCases.deleteAccount.execute();

@@ -25,12 +25,17 @@ export function toUser(api: ApiUser): User {
     .map((part) => part?.trim() ?? '')
     .filter((part) => part.length > 0)
     .join(' ');
+  const email = api.email?.trim() || null;
+  const phone = api.phone?.trim() || null;
   return {
     id: String(api.id),
-    name: name || api.email,
-    email: api.email,
-    // The API stores no phone, account kind, bar number or title for a user.
-    phone: null,
+    name: name || email || phone || '',
+    email,
+    phone,
+    pendingPhone: api.pending_phone?.trim() || null,
+    // Absent from a backend that predates phones, which asks for none.
+    phoneRequired: api.phone_required === true,
+    // The API stores no account kind, bar number or title for a user.
     // TODO: confirm. /users/me has only "role"; its values other than SUPERUSER are unknown.
     accountKind: 'lawyer',
     barRegistrationNumber: null,

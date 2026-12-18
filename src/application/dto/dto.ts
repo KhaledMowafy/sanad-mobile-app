@@ -147,8 +147,13 @@ export interface UserDto {
   name: string;
   firstName: string;
   initial: string;
-  email: string;
+  email: string | null;
+  /** E.164, +201XXXXXXXXX. */
   phone: string | null;
+  /** A number waiting for its SMS code. */
+  pendingPhone: string | null;
+  /** Nothing else works until a number is added and confirmed. */
+  phoneRequired: boolean;
   accountKind: AccountKind;
   barRegistrationNumber: string | null;
   professionalTitle: string | null;

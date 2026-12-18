@@ -107,6 +107,8 @@ export function toUserDto(user: User): UserDto {
     initial: avatarInitial(user),
     email: user.email,
     phone: user.phone,
+    pendingPhone: user.pendingPhone,
+    phoneRequired: user.phoneRequired,
     accountKind: user.accountKind,
     barRegistrationNumber: user.barRegistrationNumber,
     professionalTitle: user.professionalTitle,

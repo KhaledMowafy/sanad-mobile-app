@@ -11,6 +11,10 @@ import type { AppError } from '../errors';
 import { err, mapResult, ok } from '../result';
 import { GetArticle, SubmitFeedback } from './articles-and-feedback';
 import {
+  AddPhone,
+  CheckResetCode,
+  ConfirmPhone,
+  ConfirmSignUp,
   GetCurrentUser,
   RequestPasswordReset,
   ResendVerification,
@@ -18,7 +22,7 @@ import {
   SignIn,
   SignOut,
   SignUp,
-  VerifyEmail,
+  VerifyAccount,
   type SignUpInput,
 } from './auth';
 import {
@@ -245,55 +249,99 @@ describe('articles and feedback', () => {
   });
 });
 
-describe('auth use cases', () => {
-  const validSignUp: SignUpInput = {
-    name: '  منى   الشربيني ',
-    email: 'Mona.Elsherbiny@Example.com',
-    password: 'Sanadak2026!',
-    acceptedTerms: true,
-  };
+describe('sign-in use case', () => {
+  it('signs in by mobile number, however it is written', async () => {
+    for (const raw of ['01012345678', ' +20 10 1234 5678 ', '٠١٠١٢٣٤٥٦٧٨', '00201012345678']) {
+      const auth = new FakeAuthService(ok(user()));
+      const result = await new SignIn(auth).execute({ identifier: raw, password: 'x' });
+      expect(result.ok).toBe(true);
+      expect(auth.signInCalls).toEqual([
+        { identifier: '+201012345678', kind: 'phone', password: 'x' },
+      ]);
+    }
+  });
 
-  it('signs in with a normalised email', async () => {
+  it('signs an older account in by email when the identifier has an @', async () => {
     const auth = new FakeAuthService(ok(user()));
-    const result = await new SignIn(auth).execute({ email: ' Mona@Example.com ', password: 'x' });
-    expect(auth.signInCalls).toEqual([{ email: 'mona@example.com', password: 'x' }]);
+    const result = await new SignIn(auth).execute({
+      identifier: ' Mona@Example.com ',
+      password: 'x',
+    });
+    expect(auth.signInCalls).toEqual([
+      { identifier: 'mona@example.com', kind: 'email', password: 'x' },
+    ]);
     expect(result).toMatchObject({
       ok: true,
       value: { id: 'u1', firstName: 'منى', initial: 'م', professionalTitle: 'محامية بالنقض' },
     });
   });
 
+  it('carries phone_required through to the screens', async () => {
+    const auth = new FakeAuthService(ok(user({ phone: null, phoneRequired: true })));
+    const result = await new SignIn(auth).execute({ identifier: 'a@b.co', password: 'x' });
+    expect(result).toMatchObject({ ok: true, value: { phone: null, phoneRequired: true } });
+  });
+
   it('does not apply sign-up password rules at sign-in', async () => {
     const auth = new FakeAuthService(ok(user()));
-    const result = await new SignIn(auth).execute({ email: 'a@b.co', password: 'old' });
+    const result = await new SignIn(auth).execute({ identifier: '01012345678', password: 'old' });
     expect(result.ok).toBe(true);
   });
 
-  it('validates sign-in fields and passes backend errors through', async () => {
+  it('reports the field by the kind of identifier typed, before calling the backend', async () => {
     const auth = new FakeAuthService(err({ kind: 'unauthenticated' }));
-    const bad = await new SignIn(auth).execute({ email: 'nope', password: '' });
-    expect(bad).toEqual({
-      ok: false,
-      error: {
-        kind: 'validation',
-        fields: { email: 'invalid_email', password: 'password_required' },
-      },
+    const code = async (identifier: string) => {
+      const r = await new SignIn(auth).execute({ identifier, password: '' });
+      return !r.ok && r.error.kind === 'validation' ? r.error.fields : null;
+    };
+    expect(await code('')).toEqual({
+      identifier: 'identifier_required',
+      password: 'password_required',
+    });
+    expect(await code('0101')).toEqual({
+      identifier: 'invalid_phone',
+      password: 'password_required',
+    });
+    expect(await code('mona@')).toEqual({
+      identifier: 'invalid_email',
+      password: 'password_required',
     });
     expect(auth.signInCalls).toHaveLength(0);
 
-    const rejected = await new SignIn(auth).execute({ email: 'a@b.co', password: 'x' });
+    const rejected = await new SignIn(auth).execute({ identifier: '01012345678', password: 'x' });
     expect(rejected).toEqual({ ok: false, error: { kind: 'unauthenticated' } });
   });
+});
 
-  it('registers with value objects and returns the address to verify', async () => {
+describe('sign-up use cases', () => {
+  const validSignUp: SignUpInput = {
+    firstName: '  منى ',
+    lastName: ' محمد   الشربيني ',
+    phone: '010 1234 5678',
+    password: 'Sanadak2026!',
+    passwordConfirm: 'Sanadak2026!',
+    acceptedTerms: true,
+  };
+
+  it('registers by phone with cleaned names and returns the number the code went to', async () => {
     const auth = new FakeAuthService(ok(user()));
     const result = await new SignUp(auth).execute(validSignUp);
-    expect(result).toEqual({ ok: true, value: { email: 'mona.elsherbiny@example.com' } });
+    expect(result).toEqual({ ok: true, value: { phone: '+201012345678' } });
     const call = auth.signUpCalls[0];
-    expect(call?.name).toBe('منى الشربيني');
-    expect(call?.email.value).toBe('mona.elsherbiny@example.com');
+    expect(call?.firstName).toBe('منى');
+    expect(call?.lastName).toBe('محمد الشربيني');
+    expect(call?.phone.e164).toBe('+201012345678');
     expect(call?.password.value).toBe('Sanadak2026!');
-    expect(call).toMatchObject({ phone: null, accountKind: null, barRegistrationNumber: null });
+    expect(call).toMatchObject({ accountKind: null, barRegistrationNumber: null });
+    // Phone only: there is no email in what is sent.
+    expect(call).not.toHaveProperty('email');
+  });
+
+  it('returns the number as the backend stored it', async () => {
+    const auth = new FakeAuthService(ok(user()));
+    auth.signUpResult = ok({ phone: '+201112345678' });
+    const result = await new SignUp(auth).execute({ ...validSignUp, phone: '01112345678' });
+    expect(result).toEqual({ ok: true, value: { phone: '+201112345678' } });
   });
 
   it('still validates and passes the optional fields when they are given', async () => {
@@ -301,30 +349,29 @@ describe('auth use cases', () => {
     await new SignUp(auth).execute({
       ...validSignUp,
       accountKind: 'lawyer',
-      phone: '010 1234 5678',
       barRegistrationNumber: '12345',
     });
     const call = auth.signUpCalls[0];
-    expect(call?.phone?.e164).toBe('+201012345678');
     expect(call?.accountKind).toBe('lawyer');
     expect(call?.barRegistrationNumber?.value).toBe('12345');
   });
 
-  it('treats blank optional fields as absent', async () => {
+  it('treats a blank bar number as absent', async () => {
     const auth = new FakeAuthService(ok(user()));
-    await new SignUp(auth).execute({ ...validSignUp, barRegistrationNumber: '   ', phone: '' });
-    expect(auth.signUpCalls[0]).toMatchObject({ phone: null, barRegistrationNumber: null });
+    await new SignUp(auth).execute({ ...validSignUp, barRegistrationNumber: '   ' });
+    expect(auth.signUpCalls[0]).toMatchObject({ barRegistrationNumber: null });
   });
 
   it('reports every invalid field at once', async () => {
     const auth = new FakeAuthService(ok(user()));
     const result = await new SignUp(auth).execute({
-      name: '  ',
+      firstName: '  ',
+      lastName: '',
       accountKind: 'individual',
-      email: 'bad',
       phone: '123',
       barRegistrationNumber: 'abc',
       password: 'short',
+      passwordConfirm: 'short',
       acceptedTerms: false,
     });
     expect(result).toEqual({
@@ -332,8 +379,8 @@ describe('auth use cases', () => {
       error: {
         kind: 'validation',
         fields: {
-          name: 'name_required',
-          email: 'invalid_email',
+          firstName: 'first_name_required',
+          lastName: 'last_name_required',
           phone: 'invalid_phone',
           password: 'password_too_short',
           barRegistrationNumber: 'invalid_bar_number',
@@ -344,8 +391,25 @@ describe('auth use cases', () => {
     expect(auth.signUpCalls).toHaveLength(0);
   });
 
-  it('surfaces an already-registered email from the backend', async () => {
-    const conflict: AppError = { kind: 'conflict', code: 'email_registered' };
+  it('requires a phone and a matching confirmation', async () => {
+    const auth = new FakeAuthService(ok(user()));
+    const result = await new SignUp(auth).execute({
+      ...validSignUp,
+      phone: '',
+      passwordConfirm: 'Sanadak2026?',
+    });
+    expect(result).toEqual({
+      ok: false,
+      error: {
+        kind: 'validation',
+        fields: { phone: 'invalid_phone', passwordConfirm: 'password_mismatch' },
+      },
+    });
+    expect(auth.signUpCalls).toHaveLength(0);
+  });
+
+  it('surfaces an already-registered number from the backend', async () => {
+    const conflict: AppError = { kind: 'conflict', code: 'phone_registered' };
     const auth = new FakeAuthService(ok(user()));
     auth.signUpResult = err(conflict);
     expect(await new SignUp(auth).execute(validSignUp)).toEqual({ ok: false, error: conflict });
@@ -354,7 +418,11 @@ describe('auth use cases', () => {
   it('reports each password rule that fails, one at a time', async () => {
     const auth = new FakeAuthService(ok(user()));
     const code = async (password: string) => {
-      const result = await new SignUp(auth).execute({ ...validSignUp, password });
+      const result = await new SignUp(auth).execute({
+        ...validSignUp,
+        password,
+        passwordConfirm: password,
+      });
       return !result.ok && result.error.kind === 'validation' ? result.error.fields.password : null;
     };
     expect(await code('Ab1!')).toBe('password_too_short');
@@ -363,100 +431,261 @@ describe('auth use cases', () => {
     expect(await code('Sanadak2026!')).toBeNull();
   });
 
-  it('verifies an email with a normalised six-digit code', async () => {
+  it('confirms the number, then signs in with it and the password just chosen', async () => {
     const auth = new FakeAuthService(ok(user()));
-    const result = await new VerifyEmail(auth).execute({
-      email: 'Mona@Example.com',
+    const result = await new ConfirmSignUp(auth).execute({
+      phone: '+201012345678',
       code: ' ١٢٣ ٤٥٦ ',
+      password: 'Sanadak2026!',
     });
-    expect(result).toEqual({ ok: true, value: undefined });
-    expect(auth.verifyCalls).toEqual([{ email: 'mona@example.com', code: '123456' }]);
+    expect(auth.verifyPhoneCalls).toEqual([{ phone: '+201012345678', code: '123456' }]);
+    expect(auth.signInCalls).toEqual([
+      { identifier: '+201012345678', kind: 'phone', password: 'Sanadak2026!' },
+    ]);
+    expect(result).toMatchObject({ ok: true, value: { signedIn: true, user: { id: 'u1' } } });
+  });
+
+  it('does not sign in when the code is refused', async () => {
+    const auth = new FakeAuthService(ok(user()));
+    auth.verifyResult = err({ kind: 'validation', fields: { code: 'code_rejected' } });
+    const result = await new ConfirmSignUp(auth).execute({
+      phone: '+201012345678',
+      code: '000000',
+      password: 'Sanadak2026!',
+    });
+    expect(result).toEqual({
+      ok: false,
+      error: { kind: 'validation', fields: { code: 'code_rejected' } },
+    });
+    expect(auth.signInCalls).toHaveLength(0);
+  });
+
+  it('reports a confirmed account whose automatic sign-in failed, so the screen can hand over', async () => {
+    const auth = new FakeAuthService(err({ kind: 'rate_limited' }));
+    const result = await new ConfirmSignUp(auth).execute({
+      phone: '+201012345678',
+      code: '123456',
+      password: 'Sanadak2026!',
+    });
+    expect(result).toEqual({
+      ok: true,
+      value: { signedIn: false, reason: { kind: 'rate_limited' } },
+    });
   });
 
   it('rejects a malformed code before calling the backend', async () => {
     const auth = new FakeAuthService(ok(user()));
     for (const code of ['', '12345', '1234567', 'abcdef']) {
-      const result = await new VerifyEmail(auth).execute({ email: 'a@b.co', code });
+      const result = await new ConfirmSignUp(auth).execute({
+        phone: '01012345678',
+        code,
+        password: 'x',
+      });
       expect(result).toEqual({
         ok: false,
         error: { kind: 'validation', fields: { code: 'invalid_verification_code' } },
       });
     }
-    const badEmail = await new VerifyEmail(auth).execute({ email: 'nope', code: '123456' });
-    expect(badEmail).toMatchObject({ ok: false, error: { fields: { email: 'invalid_email' } } });
-    expect(auth.verifyCalls).toHaveLength(0);
+    expect(auth.verifyPhoneCalls).toHaveLength(0);
+  });
+});
+
+describe('account verification use cases', () => {
+  it('verifies a number with its code, and an older account by email', async () => {
+    const auth = new FakeAuthService(ok(user()));
+    expect(
+      await new VerifyAccount(auth).execute({ identifier: '01012345678', code: '123 456' }),
+    ).toEqual({ ok: true, value: undefined });
+    expect(
+      await new VerifyAccount(auth).execute({ identifier: 'Mona@Example.com', code: '654321' }),
+    ).toEqual({ ok: true, value: undefined });
+    expect(auth.verifyPhoneCalls).toEqual([{ phone: '+201012345678', code: '123456' }]);
+    expect(auth.verifyEmailCalls).toEqual([{ email: 'mona@example.com', code: '654321' }]);
+  });
+
+  it('validates both fields before calling the backend', async () => {
+    const auth = new FakeAuthService(ok(user()));
+    const result = await new VerifyAccount(auth).execute({ identifier: '', code: '12' });
+    expect(result).toEqual({
+      ok: false,
+      error: {
+        kind: 'validation',
+        fields: { identifier: 'identifier_required', code: 'invalid_verification_code' },
+      },
+    });
+    expect(auth.verifyPhoneCalls).toHaveLength(0);
+    expect(auth.verifyEmailCalls).toHaveLength(0);
   });
 
   it('passes a rejected code through', async () => {
     const auth = new FakeAuthService(ok(user()));
     auth.verifyResult = err({ kind: 'validation', fields: { code: 'code_rejected' } });
-    const result = await new VerifyEmail(auth).execute({ email: 'a@b.co', code: '123456' });
+    const result = await new VerifyAccount(auth).execute({
+      identifier: '01012345678',
+      code: '123456',
+    });
     expect(result).toEqual({
       ok: false,
       error: { kind: 'validation', fields: { code: 'code_rejected' } },
     });
   });
 
-  it('resends a verification email and validates the address', async () => {
+  it('resends a code to a number or an address, and validates it', async () => {
     const auth = new FakeAuthService(ok(user()));
-    expect(await new ResendVerification(auth).execute({ email: ' A@B.co ' })).toEqual({
+    expect(await new ResendVerification(auth).execute({ identifier: '+20 10 1234 5678' })).toEqual({
       ok: true,
       value: undefined,
     });
-    expect(auth.resendCalls).toEqual(['a@b.co']);
-    expect(await new ResendVerification(auth).execute({ email: 'nope' })).toMatchObject({
+    await new ResendVerification(auth).execute({ identifier: ' A@B.co ' });
+    expect(auth.resendCalls).toEqual(['+201012345678', 'a@b.co']);
+    expect(await new ResendVerification(auth).execute({ identifier: '0101' })).toMatchObject({
       ok: false,
-      error: { kind: 'validation' },
+      error: { kind: 'validation', fields: { identifier: 'invalid_phone' } },
     });
   });
+});
 
-  it('requests a password reset for a normalised address', async () => {
+describe('password reset use cases', () => {
+  it('requests a reset for a normalised number or address', async () => {
     const auth = new FakeAuthService(ok(user()));
-    expect(await new RequestPasswordReset(auth).execute({ email: ' Mona@Example.com ' })).toEqual({
+    expect(await new RequestPasswordReset(auth).execute({ identifier: '01012345678' })).toEqual({
       ok: true,
-      value: { email: 'mona@example.com' },
+      value: { identifier: '+201012345678' },
     });
-    expect(auth.resetRequests).toEqual(['mona@example.com']);
-    expect(await new RequestPasswordReset(auth).execute({ email: 'nope' })).toMatchObject({
+    expect(
+      await new RequestPasswordReset(auth).execute({ identifier: ' Mona@Example.com ' }),
+    ).toEqual({ ok: true, value: { identifier: 'mona@example.com' } });
+    expect(auth.resetRequests).toEqual(['+201012345678', 'mona@example.com']);
+    expect(await new RequestPasswordReset(auth).execute({ identifier: 'nope' })).toMatchObject({
       ok: false,
-      error: { kind: 'validation', fields: { email: 'invalid_email' } },
+      error: { kind: 'validation', fields: { identifier: 'invalid_phone' } },
     });
   });
 
-  it('resets a password with a code and a password that meets the rules', async () => {
+  it('checks the code before the new password is asked for', async () => {
+    const auth = new FakeAuthService(ok(user()));
+    expect(
+      await new CheckResetCode(auth).execute({ identifier: '+201012345678', code: '123 456' }),
+    ).toEqual({ ok: true, value: undefined });
+    expect(auth.resetChecks).toEqual([{ identifier: '+201012345678', code: '123456' }]);
+
+    auth.resetCheckResult = err({ kind: 'validation', fields: { code: 'code_rejected' } });
+    expect(
+      await new CheckResetCode(auth).execute({ identifier: '+201012345678', code: '000000' }),
+    ).toEqual({ ok: false, error: { kind: 'validation', fields: { code: 'code_rejected' } } });
+
+    expect(await new CheckResetCode(auth).execute({ identifier: '', code: '1' })).toEqual({
+      ok: false,
+      error: {
+        kind: 'validation',
+        fields: { identifier: 'identifier_required', code: 'invalid_verification_code' },
+      },
+    });
+    expect(auth.resetChecks).toHaveLength(2);
+  });
+
+  it('resets a password with a code and a confirmed password that meets the rules', async () => {
     const auth = new FakeAuthService(ok(user()));
     const result = await new ResetPassword(auth).execute({
-      email: 'mona@example.com',
+      identifier: '01012345678',
       code: '123 456',
       password: 'Sanadak2026!',
+      passwordConfirm: 'Sanadak2026!',
     });
     expect(result).toEqual({ ok: true, value: undefined });
     expect(auth.resetCalls).toEqual([
-      { email: 'mona@example.com', code: '123456', password: 'Sanadak2026!' },
+      { identifier: '+201012345678', code: '123456', password: 'Sanadak2026!' },
     ]);
   });
 
   it('reports every invalid reset field and does not call the backend', async () => {
     const auth = new FakeAuthService(ok(user()));
-    const result = await new ResetPassword(auth).execute({
-      email: 'bad',
+    const weak = await new ResetPassword(auth).execute({
+      identifier: 'bad@',
       code: '12',
       password: 'weak',
+      passwordConfirm: 'weak',
     });
-    expect(result).toEqual({
+    expect(weak).toEqual({
       ok: false,
       error: {
         kind: 'validation',
         fields: {
-          email: 'invalid_email',
+          identifier: 'invalid_email',
           code: 'invalid_verification_code',
           password: 'password_too_short',
         },
       },
     });
+    const mismatch = await new ResetPassword(auth).execute({
+      identifier: '01012345678',
+      code: '123456',
+      password: 'Sanadak2026!',
+      passwordConfirm: 'Sanadak2025!',
+    });
+    expect(mismatch).toEqual({
+      ok: false,
+      error: { kind: 'validation', fields: { passwordConfirm: 'password_mismatch' } },
+    });
     expect(auth.resetCalls).toHaveLength(0);
   });
+});
 
+describe('adding a required phone number', () => {
+  it('texts a code to a normalised number', async () => {
+    const auth = new FakeAuthService(ok(user()));
+    expect(await new AddPhone(auth).execute({ phone: '٠١١٤٥٥٢٧٦٥٠' })).toEqual({
+      ok: true,
+      value: { phone: '+201145527650' },
+    });
+    expect(auth.addPhoneCalls).toEqual(['+201145527650']);
+  });
+
+  it('refuses a number that is not an Egyptian mobile without calling the backend', async () => {
+    const auth = new FakeAuthService(ok(user()));
+    expect(await new AddPhone(auth).execute({ phone: '0223456789' })).toEqual({
+      ok: false,
+      error: { kind: 'validation', fields: { phone: 'invalid_phone' } },
+    });
+    expect(auth.addPhoneCalls).toHaveLength(0);
+  });
+
+  it('passes a number taken by another account through', async () => {
+    const auth = new FakeAuthService(ok(user()));
+    auth.addPhoneResult = err({ kind: 'conflict', code: 'phone_registered' });
+    expect(await new AddPhone(auth).execute({ phone: '01012345678' })).toEqual({
+      ok: false,
+      error: { kind: 'conflict', code: 'phone_registered' },
+    });
+  });
+
+  it('confirms the code and returns the account, no longer needing a phone', async () => {
+    const auth = new FakeAuthService(ok(user()));
+    auth.confirmPhoneResult = ok(user({ phone: '+201145527650', phoneRequired: false }));
+    const result = await new ConfirmPhone(auth).execute({ code: '١٢٣٤٥٦' });
+    expect(auth.confirmPhoneCalls).toEqual(['123456']);
+    expect(result).toMatchObject({
+      ok: true,
+      value: { phone: '+201145527650', phoneRequired: false },
+    });
+  });
+
+  it('validates the code and passes a rejected one through', async () => {
+    const auth = new FakeAuthService(ok(user()));
+    expect(await new ConfirmPhone(auth).execute({ code: '12' })).toEqual({
+      ok: false,
+      error: { kind: 'validation', fields: { code: 'invalid_verification_code' } },
+    });
+    expect(auth.confirmPhoneCalls).toHaveLength(0);
+    auth.confirmPhoneResult = err({ kind: 'validation', fields: { code: 'code_rejected' } });
+    expect(await new ConfirmPhone(auth).execute({ code: '123456' })).toEqual({
+      ok: false,
+      error: { kind: 'validation', fields: { code: 'code_rejected' } },
+    });
+  });
+});
+
+describe('session use cases', () => {
   it('signs out', async () => {
     const auth = new FakeAuthService(ok(user()));
     await new SignOut(auth).execute();
@@ -467,7 +696,7 @@ describe('auth use cases', () => {
     const withUser = new FakeAuthService(ok(user()), ok(user()));
     expect(await new GetCurrentUser(withUser).execute()).toMatchObject({
       ok: true,
-      value: { id: 'u1' },
+      value: { id: 'u1', phoneRequired: false },
     });
     expect(await new GetCurrentUser(new FakeAuthService(ok(user()))).execute()).toEqual({
       ok: true,
@@ -477,6 +706,17 @@ describe('auth use cases', () => {
     expect(await new GetCurrentUser(failing).execute()).toEqual({
       ok: false,
       error: { kind: 'network' },
+    });
+  });
+
+  it('returns a saved session from before phones as a user who must add one', async () => {
+    const older = new FakeAuthService(
+      ok(user()),
+      ok(user({ phone: null, pendingPhone: null, phoneRequired: true })),
+    );
+    expect(await new GetCurrentUser(older).execute()).toMatchObject({
+      ok: true,
+      value: { phone: null, phoneRequired: true },
     });
   });
 });

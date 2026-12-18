@@ -15,6 +15,11 @@ export class InvalidPhoneNumberError extends DomainError {
   readonly code = 'invalid_phone';
 }
 
+/** Nothing was typed where a mobile number (or, for an older account, an email) was needed. */
+export class IdentifierRequiredError extends DomainError {
+  readonly code = 'identifier_required';
+}
+
 export type PasswordRejection = 'too_short' | 'needs_uppercase' | 'needs_special';
 
 export class InvalidPasswordError extends DomainError {

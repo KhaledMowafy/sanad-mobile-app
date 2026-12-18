@@ -249,8 +249,13 @@ describe('ApiClient.requestPage', () => {
 
 describe('403 reasons', () => {
   it.each([
-    ['Your email address is not verified.', { kind: 'forbidden', code: 'email_not_verified' }],
-    ['Please Verify Your Email to Continue', { kind: 'forbidden', code: 'email_not_verified' }],
+    // Sign-in on a backend with phones, then on one from before them.
+    ['Your phone number is not verified.', { kind: 'forbidden', code: 'not_verified' }],
+    ['Your email address is not verified.', { kind: 'forbidden', code: 'not_verified' }],
+    ['Please Verify Your Email to Continue', { kind: 'forbidden', code: 'not_verified' }],
+    // Every verified-only route, to an account with no confirmed number.
+    ['Add and confirm a phone number to continue.', { kind: 'forbidden', code: 'phone_required' }],
+    ['Please verify your phone number to continue.', { kind: 'forbidden', code: 'phone_required' }],
     ['This account is inactive.', { kind: 'forbidden', code: 'account_inactive' }],
     [
       'Account locked. Try again in 12 minutes.',
@@ -278,6 +283,55 @@ describe('403 reasons', () => {
       schema: z.unknown(),
       auth: false,
     });
-    expect(result).toEqual({ ok: false, error: { kind: 'forbidden', code: 'email_not_verified' } });
+    expect(result).toEqual({ ok: false, error: { kind: 'forbidden', code: 'not_verified' } });
+  });
+});
+
+describe('an account that must add a phone number', () => {
+  const refusal = () =>
+    json(403, {
+      status_code: 403,
+      status: 0,
+      message: 'Add and confirm a phone number to continue.',
+      data: null,
+    });
+  const client = (fetchImpl: typeof fetch, onPhoneRequired: () => void) =>
+    new ApiClient({
+      baseUrl: 'http://api.test/api',
+      timeoutMs: 1000,
+      fetch: fetchImpl,
+      tokens: { accessToken: async () => 'tok', refresh: async () => null },
+      onPhoneRequired,
+    });
+
+  it('tells the app from any request, whatever made it', async () => {
+    let told = 0;
+    const { fetch } = fakeFetch([refusal(), refusal(), refusal()]);
+    const api = client(fetch, () => (told += 1));
+
+    expect(await api.request({ path: '/conversations', schema })).toEqual({
+      ok: false,
+      error: { kind: 'forbidden', code: 'phone_required' },
+    });
+    expect(await api.openStream({ path: '/conversations/1/ask', body: { text: 'x' } })).toEqual({
+      ok: false,
+      error: { kind: 'forbidden', code: 'phone_required' },
+    });
+    expect((await api.requestBinary({ path: '/drafts/1/download' })).ok).toBe(false);
+    expect(told).toBe(3);
+  });
+
+  it('is not told about other refusals', async () => {
+    let told = 0;
+    const { fetch } = fakeFetch([
+      json(403, { status_code: 403, message: 'This account is inactive.', data: null }),
+      json(403, { status_code: 403, message: 'Your phone number is not verified.', data: null }),
+      json(401, { status_code: 401, message: 'Please login to continue.', data: null }),
+    ]);
+    const api = client(fetch, () => (told += 1));
+    await api.request({ path: '/conversations', schema });
+    await api.request({ method: 'POST', path: '/auth/login', schema, auth: false });
+    await api.request({ path: '/conversations', schema });
+    expect(told).toBe(0);
   });
 });

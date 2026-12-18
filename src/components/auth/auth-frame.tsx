@@ -10,15 +10,20 @@ import { AppText } from '@/components/ui/text';
 import { useT } from '@/i18n/use-t';
 import { useTheme } from '@/theme/theme';
 
-/** The frame every sign-in screen shares: a way back, the mark, a title, and the form. */
+/**
+ * The frame every sign-in screen shares: a way back, the mark, a title, and the form. A screen
+ * that must not be left by going back (adding a required phone number) turns the way back off.
+ */
 export function AuthFrame({
   title,
   subtitle,
   children,
+  back = true,
 }: {
   title: string;
   subtitle?: string;
   children: ReactNode;
+  back?: boolean;
 }) {
   const router = useRouter();
   const t = useT('mobile');
@@ -28,12 +33,14 @@ export function AuthFrame({
   return (
     <Screen scroll keyboard contentStyle={styles.content}>
       <View style={styles.bar}>
-        <IconButton
-          label={t('back')}
-          onPress={() => (router.canGoBack() ? router.back() : router.replace('/welcome'))}
-        >
-          <Back size={22} color={colors.text} />
-        </IconButton>
+        {back ? (
+          <IconButton
+            label={t('back')}
+            onPress={() => (router.canGoBack() ? router.back() : router.replace('/welcome'))}
+          >
+            <Back size={22} color={colors.text} />
+          </IconButton>
+        ) : null}
         <View style={styles.spacer} />
         <LanguageButton />
         <ThemeButton />

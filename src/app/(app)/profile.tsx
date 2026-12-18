@@ -14,6 +14,7 @@ import { Sheet } from '@/components/ui/sheet';
 import { AppText } from '@/components/ui/text';
 import { canBuyPack, type SubscriptionInfo } from '@/domain/entities/billing';
 import type { TokenCount } from '@/domain/entities/usage';
+import { displayPhone } from '@/domain/value-objects/egyptian-phone-number';
 import { useT } from '@/i18n/use-t';
 import { getContainer } from '@/infrastructure/di/container';
 import { formatDate, formatDateTime, formatNumber } from '@/presentation/lib/format';
@@ -276,6 +277,9 @@ export default function Profile() {
   const flag = (value: boolean | null, yes: string, no: string) =>
     value === null ? account('unknown') : value ? yes : no;
   const Back = rtl ? ArrowRight : ArrowLeft;
+  // The number signs the account in; the email is only there for accounts that gave one.
+  const phone = displayPhone(profile?.user.phone);
+  const contact = phone ?? profile?.user.email ?? null;
 
   return (
     <Screen edges={['top']}>
@@ -313,16 +317,22 @@ export default function Profile() {
                 <AppText variant="h3" numberOfLines={1}>
                   {profile.user.name}
                 </AppText>
-                <AppText tone="muted" numberOfLines={1} style={styles.ltr}>
-                  {profile.user.email}
-                </AppText>
+                {contact ? (
+                  <AppText tone="muted" numberOfLines={1} style={styles.ltr}>
+                    {contact}
+                  </AppText>
+                ) : null}
               </View>
             </View>
 
             <Section title={account('title')}>
               <View>
                 <Row label={account('name')}>{profile.user.name}</Row>
-                <Row label={account('email')}>{profile.user.email}</Row>
+                {/* One unbroken run of digits, so it reads left to right in Arabic too. */}
+                <Row label={account('phone')}>{phone ?? account('unknown')}</Row>
+                {profile.user.email ? (
+                  <Row label={account('email')}>{profile.user.email}</Row>
+                ) : null}
                 <Row label={account('role')}>{known('roles', profile.role)}</Row>
                 <Row label={account('provider')}>{known('providers', profile.provider)}</Row>
                 <Row label={account('verified')}>

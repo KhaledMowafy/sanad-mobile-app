@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { Session, SessionStore } from '@/application/ports/auth';
 import { ConversationTitle } from '@/domain/value-objects/conversation-title';
+import { EgyptianPhoneNumber } from '@/domain/value-objects/egyptian-phone-number';
 import { Email } from '@/domain/value-objects/email';
+import type { SignInIdentifier } from '@/domain/value-objects/sign-in-identifier';
 import { envelope, fakeFetch, json } from '@/test-support/http';
 import { ApiClient } from '@/infrastructure/http/api-client';
 import { HttpAuthService } from './http-auth-service';
@@ -41,6 +43,12 @@ const client = (fetchImpl: typeof fetch, session: SessionStore) =>
     },
   });
 
+const byEmail = (raw: string): SignInIdentifier => ({ kind: 'email', email: Email.create(raw) });
+const byPhone = (raw: string): SignInIdentifier => ({
+  kind: 'phone',
+  phone: EgyptianPhoneNumber.create(raw),
+});
+
 describe('toUser', () => {
   it('joins first and last name and stringifies the id', () => {
     expect(toUser(apiUser as never)).toMatchObject({
@@ -54,6 +62,47 @@ describe('toUser', () => {
     const user = toUser({ id: 1, first_name: ' ', last_name: null, email: 'a@b.co' });
     expect(user.name).toBe('a@b.co');
   });
+
+  it('reads an account made by phone, with no email', () => {
+    const user = toUser({
+      id: 2,
+      first_name: 'منى',
+      last_name: 'الشربيني',
+      email: null,
+      phone: '+201012345678',
+      pending_phone: null,
+      phone_required: false,
+    });
+    expect(user).toMatchObject({
+      email: null,
+      phone: '+201012345678',
+      pendingPhone: null,
+      phoneRequired: false,
+    });
+    expect(toUser({ id: 3, first_name: '', email: null, phone: '+201012345678' }).name).toBe(
+      '+201012345678',
+    );
+  });
+
+  it('reads an account from before phones as one that must add a number', () => {
+    const user = toUser({
+      id: 4,
+      first_name: 'منى',
+      email: 'mona@example.com',
+      phone: null,
+      pending_phone: '+201112345678',
+      phone_required: true,
+    });
+    expect(user).toMatchObject({
+      phone: null,
+      pendingPhone: '+201112345678',
+      phoneRequired: true,
+    });
+  });
+
+  it('asks for no number when the backend says nothing about phones', () => {
+    expect(toUser(apiUser as never)).toMatchObject({ phone: null, phoneRequired: false });
+  });
 });
 
 describe('HttpAuthService', () => {
@@ -65,14 +114,38 @@ describe('HttpAuthService', () => {
     ]);
     const auth = new HttpAuthService(client(fetch, session), session);
 
-    const result = await auth.signIn(Email.create('Mona@Example.com'), 'secret');
+    const result = await auth.signIn(byPhone('010 1234 5678'), 'secret');
 
     expect(result).toMatchObject({ ok: true, value: { id: '12', name: 'منى الشربيني' } });
     expect(session.session).toEqual({ accessToken: 'A', refreshToken: 'R' });
     expect(calls[0]?.url.pathname).toBe('/api/auth/login');
-    expect(calls[0]?.body).toEqual({ email: 'mona@example.com', password: 'secret' });
+    expect(calls[0]?.body).toEqual({ phone: '+201012345678', password: 'secret' });
     expect(calls[0]?.headers.Authorization).toBeUndefined();
+    expect(calls[1]?.url.pathname).toBe('/api/users/me');
     expect(calls[1]?.headers.Authorization).toBe('Bearer A');
+  });
+
+  it('signs an older account in by email', async () => {
+    const session = new MemorySession();
+    const { fetch, calls } = fakeFetch([
+      json(200, envelope({ access: 'A', refresh: 'R', phone_required: true })),
+      json(200, envelope({ ...apiUser, phone: null, phone_required: true })),
+    ]);
+    const auth = new HttpAuthService(client(fetch, session), session);
+    const result = await auth.signIn(byEmail('Mona@Example.com'), 'secret');
+    expect(calls[0]?.body).toEqual({ email: 'mona@example.com', password: 'secret' });
+    expect(result).toMatchObject({ ok: true, value: { phone: null, phoneRequired: true } });
+  });
+
+  it('keeps phone_required from the login answer even if /users/me leaves it out', async () => {
+    const session = new MemorySession();
+    const { fetch } = fakeFetch([
+      json(200, envelope({ access: 'A', refresh: 'R', phone_required: true })),
+      json(200, envelope(apiUser)),
+    ]);
+    const auth = new HttpAuthService(client(fetch, session), session);
+    const result = await auth.signIn(byEmail('mona@example.com'), 'secret');
+    expect(result).toMatchObject({ ok: true, value: { phoneRequired: true } });
   });
 
   it('keeps the session empty on wrong credentials', async () => {
@@ -81,7 +154,7 @@ describe('HttpAuthService', () => {
       json(401, { status_code: 401, status: 0, message: 'Incorrect credentials.', data: null }),
     ]);
     const auth = new HttpAuthService(client(fetch, session), session);
-    expect(await auth.signIn(Email.create('a@b.co'), 'bad')).toEqual({
+    expect(await auth.signIn(byPhone('01012345678'), 'bad')).toEqual({
       ok: false,
       error: { kind: 'unauthenticated' },
     });
@@ -108,6 +181,13 @@ describe('HttpAuthService', () => {
     const good = fakeFetch([json(200, envelope(apiUser))]);
     const result = await new HttpAuthService(client(good.fetch, session), session).currentUser();
     expect(result).toMatchObject({ ok: true, value: { email: 'mona@example.com' } });
+
+    const older = fakeFetch([
+      json(200, envelope({ ...apiUser, phone: null, phone_required: true })),
+    ]);
+    const saved = await new HttpAuthService(client(older.fetch, session), session).currentUser();
+    // A session saved before phones is a user who must add one, not an error.
+    expect(saved).toMatchObject({ ok: true, value: { phoneRequired: true } });
 
     const down = fakeFetch(() => {
       throw new TypeError('fetch failed');

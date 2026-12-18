@@ -41,6 +41,11 @@ export interface ApiClientOptions {
   readonly streamTimeoutMs?: number;
   readonly tokens?: TokenProvider;
   readonly fetch?: typeof fetch;
+  /**
+   * Told whenever the backend refuses a request because the account has no confirmed phone
+   * number, whatever made the request. The app then shows the screen that adds one.
+   */
+  readonly onPhoneRequired?: () => void;
 }
 
 export interface RequestOptions<T> {
@@ -103,11 +108,20 @@ function validationDetails(data: unknown): Record<string, string[]> | null {
 /**
  * Login and every verified-only route say why they are forbidden in the message. The client
  * asks for English, so the sentences are stable enough to route on.
+ *
+ * "Add and confirm a phone number to continue." is what every verified-only route answers an
+ * account from before phones. "Please verify your phone number to continue." is the same route
+ * refusing a signed-in account whose number was never confirmed; confirming one through
+ * /users/me/phone is the only way out of either, so both mean "add a number".
  */
 export function forbiddenReason(message: string | null): AppError {
   const text = message ?? '';
+  if (/add and confirm a phone|verify your phone number to continue/i.test(text)) {
+    return { kind: 'forbidden', code: 'phone_required' };
+  }
+  // At sign-in: "Your phone number is not verified." (or, before phones, "email address").
   if (/not verified|verify your email/i.test(text)) {
-    return { kind: 'forbidden', code: 'email_not_verified' };
+    return { kind: 'forbidden', code: 'not_verified' };
   }
   if (/inactive/i.test(text)) return { kind: 'forbidden', code: 'account_inactive' };
   if (/locked/i.test(text)) {
@@ -263,7 +277,7 @@ export class ApiClient {
     const envelope = parseEnvelope(text);
     if (!response.ok) {
       logUnexpected(req.method ?? 'POST', req.path, response.status, text);
-      return err(errorForStatus(response.status, envelope));
+      return err(this.failure(response.status, envelope));
     }
     return err({ kind: 'unknown', message: 'Expected an event stream' });
   }
@@ -294,7 +308,7 @@ export class ApiClient {
     if (!response.ok) {
       const text = await response.text();
       logUnexpected('GET', req.path, response.status, text);
-      return err(errorForStatus(response.status, parseEnvelope(text)));
+      return err(this.failure(response.status, parseEnvelope(text)));
     }
     const disposition = response.headers.get('content-disposition') ?? '';
     const filename = /filename="?([^";]+)"?/i.exec(disposition)?.[1] ?? null;
@@ -303,6 +317,15 @@ export class ApiClient {
       contentType: response.headers.get('content-type') ?? 'application/octet-stream',
       filename,
     });
+  }
+
+  /** The error for a failed response, telling the app when the account needs a phone number. */
+  private failure(status: number, envelope: Envelope | null): AppError {
+    const error = errorForStatus(status, envelope);
+    if (error.kind === 'forbidden' && error.code === 'phone_required') {
+      this.options.onPhoneRequired?.();
+    }
+    return error;
   }
 
   private async exchange<T>(req: RequestOptions<T>): Promise<Result<Envelope, AppError>> {
@@ -373,7 +396,7 @@ export class ApiClient {
     if (!response.ok) {
       logUnexpected(req.method ?? 'GET', req.path, response.status, text);
       return {
-        result: err(errorForStatus(response.status, envelope)),
+        result: err(this.failure(response.status, envelope)),
         transient: response.status >= 500,
       };
     }

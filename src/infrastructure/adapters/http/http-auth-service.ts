@@ -2,26 +2,24 @@ import type { AppError } from '@/application/errors';
 import type { AuthService, SessionStore, SignUpData } from '@/application/ports/auth';
 import { err, ok, type Result } from '@/application/result';
 import type { User } from '@/domain/entities/user';
+import type { EgyptianPhoneNumber } from '@/domain/value-objects/egyptian-phone-number';
 import type { Email } from '@/domain/value-objects/email';
 import type { Password } from '@/domain/value-objects/password';
+import type { SignInIdentifier } from '@/domain/value-objects/sign-in-identifier';
 import type { ApiClient } from '@/infrastructure/http/api-client';
 import { anySchema, apiUserSchema, loginDataSchema } from '@/infrastructure/http/api-schemas';
 import { toUser } from './mappers';
 
-/** The API takes first_name and last_name; the form has one "full name" field. */
-export function splitName(full: string): { first: string; last: string } {
-  const [first = '', ...rest] = full.trim().split(/\s+/);
-  return { first, last: rest.join(' ') };
-}
-
-/** Backend field names to the names the sign-up form uses. */
-const REGISTER_FIELD_MAP: Record<string, string> = {
-  first_name: 'name',
-  last_name: 'name',
+/** Backend field names to the names the forms use. */
+const FORM_FIELD_MAP: Record<string, string> = {
+  first_name: 'firstName',
+  last_name: 'lastName',
+  phone: 'phone',
   email: 'email',
   password: 'password',
-  password2: 'password',
+  password2: 'passwordConfirm',
   new_password: 'password',
+  new_password2: 'passwordConfirm',
 };
 
 /**
@@ -39,21 +37,41 @@ export function passwordReasonCode(message: string): string {
   return PASSWORD_REASONS.find(([pattern]) => pattern.test(message))?.[1] ?? 'invalid';
 }
 
+/** "A user with this phone number already exists." versus "Enter an Egyptian mobile number…". */
+export function phoneReasonCode(message: string): string {
+  if (/already exists|already (registered|in use|taken)/i.test(message)) return 'phone_registered';
+  if (/egyptian mobile|valid|blank|required/i.test(message)) return 'invalid_phone';
+  return 'invalid';
+}
+
+/** The fields that mean a password mismatch, whichever form sent them. */
+const isConfirmField = (field: string) => field === 'passwordConfirm';
+
 export function remapPasswordFormErrors(error: AppError): AppError {
   if (error.kind !== 'validation') return error;
   const fields: Record<string, string> = {};
   for (const [key, code] of Object.entries(error.fields)) {
-    fields[REGISTER_FIELD_MAP[key] ?? key] = code;
+    fields[FORM_FIELD_MAP[key] ?? key] = code;
   }
 
   const details: Record<string, string[]> = {};
   for (const [key, messages] of Object.entries(error.details ?? {})) {
-    const field = REGISTER_FIELD_MAP[key] ?? key;
-    const codes = field === 'password' ? messages.map(passwordReasonCode) : ['invalid'];
+    const field = FORM_FIELD_MAP[key] ?? key;
+    const codes =
+      field === 'password'
+        ? messages.map(passwordReasonCode)
+        : field === 'phone'
+          ? messages.map(phoneReasonCode)
+          : isConfirmField(field)
+            ? ['password_mismatch']
+            : ['invalid'];
     details[field] = [...new Set([...(details[field] ?? []), ...codes])];
   }
   const firstPasswordCode = details.password?.find((code) => code !== 'invalid');
   if (firstPasswordCode) fields.password = firstPasswordCode;
+  const phoneCode = details.phone?.find((code) => code !== 'invalid');
+  if (phoneCode) fields.phone = phoneCode;
+  if (details.passwordConfirm) fields.passwordConfirm = 'password_mismatch';
 
   return {
     kind: 'validation',
@@ -62,17 +80,43 @@ export function remapPasswordFormErrors(error: AppError): AppError {
   };
 }
 
+/**
+ * A number the backend says belongs to another account becomes a conflict the forms can link
+ * from ("sign in instead"); any other phone error stays a field error.
+ */
+function phoneConflict(error: AppError): AppError {
+  const mapped = remapPasswordFormErrors(error);
+  if (mapped.kind === 'validation' && mapped.fields.phone === 'phone_registered') {
+    return { kind: 'conflict', code: 'phone_registered' };
+  }
+  return mapped;
+}
+
+/** A wrong, expired or spent code: the backend reports it on `code`, one message for all. */
+function codeRejected(error: AppError): AppError | null {
+  return error.kind === 'validation' && 'code' in error.fields
+    ? { kind: 'validation', fields: { code: 'code_rejected' } }
+    : null;
+}
+
+/** The body key a number or an email goes under on the routes that accept either. */
+function identifierBody(identifier: SignInIdentifier): Record<string, string> {
+  return identifier.kind === 'phone'
+    ? { phone: identifier.phone.e164 }
+    : { email: identifier.email.value };
+}
+
 export class HttpAuthService implements AuthService {
   constructor(
     private readonly client: ApiClient,
     private readonly session: SessionStore,
   ) {}
 
-  async signIn(email: Email, password: string): Promise<Result<User, AppError>> {
+  async signIn(identifier: SignInIdentifier, password: string): Promise<Result<User, AppError>> {
     const login = await this.client.request({
       method: 'POST',
       path: '/auth/login',
-      body: { email: email.value, password },
+      body: { ...identifierBody(identifier), password },
       schema: loginDataSchema,
       auth: false,
     });
@@ -82,38 +126,46 @@ export class HttpAuthService implements AuthService {
       accessToken: login.value.access,
       refreshToken: login.value.refresh,
     });
-    return this.fetchMe();
+    const me = await this.fetchMe();
+    if (!me.ok) return me;
+    // Either answer saying a number is needed is enough: neither may be skipped past.
+    return ok(
+      login.value.phone_required === true ? { ...me.value, phoneRequired: true } : me.value,
+    );
   }
 
-  async signUp(data: SignUpData): Promise<Result<void, AppError>> {
-    // The API accepts only name, email and password. Phone, account kind and bar number are not
-    // stored by the backend yet, so they are not sent.
-    const { first, last } = splitName(data.name);
+  async signUp(data: SignUpData): Promise<Result<{ readonly phone: string }, AppError>> {
+    // Account kind and bar number are not stored by the backend yet, so they are not sent. No
+    // email either: the number is the account.
     const registered = await this.client.request({
       method: 'POST',
       path: '/auth/register',
       body: {
-        first_name: first,
-        last_name: last,
-        email: data.email.value,
+        first_name: data.firstName,
+        last_name: data.lastName,
+        phone: data.phone.e164,
         password: data.password.value,
         password2: data.password.value,
       },
       schema: apiUserSchema,
       auth: false,
     });
-    if (!registered.ok) {
-      const mapped = remapPasswordFormErrors(registered.error);
-      // A server-side email error after client-side format validation almost always means the
-      // address is taken. TODO: confirm the exact backend message.
-      if (mapped.kind === 'validation' && 'email' in mapped.fields) {
-        return err({ kind: 'conflict', code: 'email_registered' });
-      }
-      return err(mapped);
-    }
+    if (!registered.ok) return err(phoneConflict(registered.error));
 
-    // The account cannot sign in until the emailed code is verified, so no session is started.
-    return ok(undefined);
+    // The account cannot sign in until the texted code is verified, so no session is started.
+    return ok({ phone: registered.value.phone?.trim() || data.phone.e164 });
+  }
+
+  async verifyPhone(phone: EgyptianPhoneNumber, code: string): Promise<Result<void, AppError>> {
+    const result = await this.client.request({
+      method: 'POST',
+      path: '/auth/verify-phone',
+      body: { phone: phone.e164, code },
+      schema: anySchema,
+      auth: false,
+    });
+    if (result.ok) return ok(undefined);
+    return err(codeRejected(result.error) ?? result.error);
   }
 
   async verifyEmail(email: Email, code: string): Promise<Result<void, AppError>> {
@@ -125,65 +177,91 @@ export class HttpAuthService implements AuthService {
       auth: false,
     });
     if (result.ok) return ok(undefined);
-    // A wrong or expired code is reported by the server as a validation error.
-    if (result.error.kind === 'validation') {
-      return err({ kind: 'validation', fields: { code: 'code_rejected' } });
-    }
-    return result;
+    return err(codeRejected(result.error) ?? result.error);
   }
 
-  async resendVerification(email: Email): Promise<Result<void, AppError>> {
-    // 200 with no body. Throttled by the server (10 per hour), which arrives as rate_limited.
+  async resendVerification(identifier: SignInIdentifier): Promise<Result<void, AppError>> {
+    // The same answer whether or not the account exists. At most one code a minute is sent, and
+    // the route is throttled, which arrives as rate_limited.
     const result = await this.client.request({
       method: 'POST',
       path: '/auth/verify-email/resend',
-      body: { email: email.value },
+      body: identifierBody(identifier),
       schema: anySchema,
       auth: false,
     });
     return result.ok ? ok(undefined) : result;
   }
 
-  async requestPasswordReset(email: Email): Promise<Result<void, AppError>> {
+  async requestPasswordReset(identifier: SignInIdentifier): Promise<Result<void, AppError>> {
     const result = await this.client.request({
       method: 'POST',
       path: '/auth/password/reset',
-      body: { email: email.value },
+      body: identifierBody(identifier),
       schema: anySchema,
       auth: false,
     });
     return result.ok ? ok(undefined) : result;
   }
 
-  async resetPassword(
-    email: Email,
+  async checkResetCode(
+    identifier: SignInIdentifier,
     code: string,
-    password: Password,
   ): Promise<Result<void, AppError>> {
-    // The backend requires the code to be verified before the password can be confirmed.
-    const verified = await this.client.request({
+    const result = await this.client.request({
       method: 'POST',
       path: '/auth/password/reset/verify',
-      body: { email: email.value, code },
+      body: { ...identifierBody(identifier), code },
       schema: anySchema,
       auth: false,
     });
-    if (!verified.ok) {
-      if (verified.error.kind === 'validation') {
-        return err({ kind: 'validation', fields: { code: 'code_rejected' } });
-      }
-      return verified;
-    }
+    if (result.ok) return ok(undefined);
+    return err(codeRejected(result.error) ?? result.error);
+  }
 
+  async resetPassword(
+    identifier: SignInIdentifier,
+    code: string,
+    password: Password,
+  ): Promise<Result<void, AppError>> {
+    // The code was checked by checkResetCode; this spends it.
     const confirmed = await this.client.request({
       method: 'POST',
       path: '/auth/password/reset/confirm',
-      body: { email: email.value, code, new_password: password.value },
+      body: {
+        ...identifierBody(identifier),
+        code,
+        new_password: password.value,
+        new_password2: password.value,
+      },
       schema: anySchema,
       auth: false,
     });
     if (confirmed.ok) return ok(undefined);
-    return err(remapPasswordFormErrors(confirmed.error));
+    // The code can lapse between the two steps; that is the code's error, not the password's.
+    return err(codeRejected(confirmed.error) ?? remapPasswordFormErrors(confirmed.error));
+  }
+
+  async addPhone(phone: EgyptianPhoneNumber): Promise<Result<void, AppError>> {
+    const result = await this.client.request({
+      method: 'POST',
+      path: '/users/me/phone',
+      body: { phone: phone.e164 },
+      schema: anySchema,
+    });
+    return result.ok ? ok(undefined) : err(phoneConflict(result.error));
+  }
+
+  async confirmPhone(code: string): Promise<Result<User, AppError>> {
+    const result = await this.client.request({
+      method: 'POST',
+      path: '/users/me/phone/verify',
+      body: { code },
+      schema: apiUserSchema,
+    });
+    if (result.ok) return ok(toUser(result.value));
+    // Another account can confirm the same number while this code is on its way.
+    return err(codeRejected(result.error) ?? phoneConflict(result.error));
   }
 
   async signOut(): Promise<Result<void, AppError>> {
@@ -214,6 +292,8 @@ export class HttpAuthService implements AuthService {
 
   async currentUser(): Promise<Result<User | null, AppError>> {
     if (!(await this.session.read())) return ok(null);
+    // /users/me answers an account that still needs a phone (it says so in phone_required), so
+    // a session saved before phones arrives here, not at an error.
     const me = await this.fetchMe();
     if (me.ok) return me;
     // An expired or revoked token is "signed out", not a failure.

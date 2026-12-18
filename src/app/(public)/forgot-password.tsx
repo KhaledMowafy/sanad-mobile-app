@@ -1,22 +1,25 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { AuthFrame } from '@/components/auth/auth-frame';
+import { IdentifierField } from '@/components/auth/identifier-field';
 import { Banner } from '@/components/ui/banner';
 import { Button } from '@/components/ui/button';
-import { TextField } from '@/components/ui/text-field';
 import { useT } from '@/i18n/use-t';
 import { getContainer } from '@/infrastructure/di/container';
 import { failureOf, type FormFailure } from '@/presentation/auth/failure';
+import { editableIdentifier } from '@/presentation/auth/identifier';
 
-/** Step one of a password reset: the backend emails a code, whether or not the account exists. */
+/**
+ * Step one of a password reset: the backend texts a code to the number (or emails one, for an
+ * account from before phones), whether or not the account exists.
+ */
 export default function ForgotPassword() {
   const t = useT('auth.forgot');
   const errors = useT('auth.errors');
-  const fields = useT('auth.fields');
   const router = useRouter();
-  const params = useLocalSearchParams<{ email?: string }>();
+  const params = useLocalSearchParams<{ identifier?: string }>();
 
-  const [email, setEmail] = useState(params.email ?? '');
+  const [identifier, setIdentifier] = useState(() => editableIdentifier(params.identifier));
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<FormFailure | null>(null);
 
@@ -27,10 +30,14 @@ export default function ForgotPassword() {
     if (busy) return;
     setBusy(true);
     setFailure(null);
-    const result = await getContainer().useCases.requestPasswordReset.execute({ email });
+    const result = await getContainer().useCases.requestPasswordReset.execute({ identifier });
     setBusy(false);
     if (!result.ok) return setFailure(failureOf(result.error));
-    router.replace({ pathname: '/reset-password', params: { email: result.value.email } });
+    router.replace({
+      pathname: '/reset-password',
+      // When the code went, so the next screen waits out the minute before offering another.
+      params: { identifier: result.value.identifier, sent: String(Date.now()) },
+    });
   };
 
   return (
@@ -38,17 +45,11 @@ export default function ForgotPassword() {
       {failure?.formError ? (
         <Banner tone="error">{message(failure.formError) ?? errors('unavailable')}</Banner>
       ) : null}
-      <TextField
-        label={fields('email')}
-        value={email}
-        onChangeText={setEmail}
-        placeholder={fields('emailPlaceholder')}
-        keyboardType="email-address"
-        autoComplete="email"
-        autoCorrect={false}
-        ltr
+      <IdentifierField
+        value={identifier}
+        onChangeText={setIdentifier}
         onSubmitEditing={() => void submit()}
-        error={message(failure?.fieldErrors.email)}
+        error={message(failure?.fieldErrors.identifier)}
       />
       <Button large label={busy ? t('submitting') : t('submit')} loading={busy} onPress={() => void submit()} />
       <Button variant="ghost" label={t('back')} onPress={() => router.replace('/signin')} />

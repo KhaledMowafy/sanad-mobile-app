@@ -9,8 +9,13 @@ import type { LegalArticle } from '@/domain/entities/legal-article';
 import type { User } from '@/domain/entities/user';
 import type { ArticleReference } from '@/domain/value-objects/article-reference';
 import type { ConversationTitle } from '@/domain/value-objects/conversation-title';
+import type { EgyptianPhoneNumber } from '@/domain/value-objects/egyptian-phone-number';
 import type { Email } from '@/domain/value-objects/email';
 import type { Password } from '@/domain/value-objects/password';
+import {
+  identifierValue,
+  type SignInIdentifier,
+} from '@/domain/value-objects/sign-in-identifier';
 import type { Feedback } from '@/domain/value-objects/feedback';
 
 export class FixedClock implements Clock {
@@ -122,53 +127,87 @@ export class FakeLegalTextRepository implements LegalTextRepository {
   }
 }
 
+/** How a fake records a number or an address: its normalised value. */
+const idValue = (identifier: SignInIdentifier) => identifierValue(identifier);
+
 export class FakeAuthService implements AuthService {
-  signInCalls: { email: string; password: string }[] = [];
+  signInCalls: { identifier: string; kind: SignInIdentifier['kind']; password: string }[] = [];
   signUpCalls: SignUpData[] = [];
-  verifyCalls: { email: string; code: string }[] = [];
+  verifyPhoneCalls: { phone: string; code: string }[] = [];
+  verifyEmailCalls: { email: string; code: string }[] = [];
   resendCalls: string[] = [];
+  addPhoneCalls: string[] = [];
+  confirmPhoneCalls: string[] = [];
   signedOut = 0;
   deleted = 0;
-  signUpResult: Result<void, AppError> = ok(undefined);
+  signUpResult: Result<{ readonly phone: string }, AppError> | null = null;
   verifyResult: Result<void, AppError> = ok(undefined);
+  addPhoneResult: Result<void, AppError> = ok(undefined);
+  confirmPhoneResult: Result<User, AppError> | null = null;
 
   constructor(
     public result: Result<User, AppError>,
     public current: Result<User | null, AppError> = ok(null),
   ) {}
 
-  signIn(email: Email, password: string): Promise<Result<User, AppError>> {
-    this.signInCalls.push({ email: email.value, password });
+  signIn(identifier: SignInIdentifier, password: string): Promise<Result<User, AppError>> {
+    this.signInCalls.push({ identifier: idValue(identifier), kind: identifier.kind, password });
     return Promise.resolve(this.result);
   }
 
-  signUp(data: SignUpData): Promise<Result<void, AppError>> {
+  signUp(data: SignUpData): Promise<Result<{ readonly phone: string }, AppError>> {
     this.signUpCalls.push(data);
-    return Promise.resolve(this.signUpResult);
+    return Promise.resolve(this.signUpResult ?? ok({ phone: data.phone.e164 }));
   }
 
-  verifyEmail(email: Email, code: string): Promise<Result<void, AppError>> {
-    this.verifyCalls.push({ email: email.value, code });
+  verifyPhone(phone: EgyptianPhoneNumber, code: string): Promise<Result<void, AppError>> {
+    this.verifyPhoneCalls.push({ phone: phone.e164, code });
     return Promise.resolve(this.verifyResult);
   }
 
-  resendVerification(email: Email): Promise<Result<void, AppError>> {
-    this.resendCalls.push(email.value);
+  verifyEmail(email: Email, code: string): Promise<Result<void, AppError>> {
+    this.verifyEmailCalls.push({ email: email.value, code });
+    return Promise.resolve(this.verifyResult);
+  }
+
+  resendVerification(identifier: SignInIdentifier): Promise<Result<void, AppError>> {
+    this.resendCalls.push(idValue(identifier));
     return Promise.resolve(ok(undefined));
   }
 
   resetRequests: string[] = [];
-  resetCalls: { email: string; code: string; password: string }[] = [];
+  resetChecks: { identifier: string; code: string }[] = [];
+  resetCalls: { identifier: string; code: string; password: string }[] = [];
+  resetCheckResult: Result<void, AppError> = ok(undefined);
   resetResult: Result<void, AppError> = ok(undefined);
 
-  requestPasswordReset(email: Email): Promise<Result<void, AppError>> {
-    this.resetRequests.push(email.value);
+  requestPasswordReset(identifier: SignInIdentifier): Promise<Result<void, AppError>> {
+    this.resetRequests.push(idValue(identifier));
     return Promise.resolve(ok(undefined));
   }
 
-  resetPassword(email: Email, code: string, password: Password): Promise<Result<void, AppError>> {
-    this.resetCalls.push({ email: email.value, code, password: password.value });
+  checkResetCode(identifier: SignInIdentifier, code: string): Promise<Result<void, AppError>> {
+    this.resetChecks.push({ identifier: idValue(identifier), code });
+    return Promise.resolve(this.resetCheckResult);
+  }
+
+  resetPassword(
+    identifier: SignInIdentifier,
+    code: string,
+    password: Password,
+  ): Promise<Result<void, AppError>> {
+    this.resetCalls.push({ identifier: idValue(identifier), code, password: password.value });
     return Promise.resolve(this.resetResult);
+  }
+
+  addPhone(phone: EgyptianPhoneNumber): Promise<Result<void, AppError>> {
+    this.addPhoneCalls.push(phone.e164);
+    return Promise.resolve(this.addPhoneResult);
+  }
+
+  confirmPhone(code: string): Promise<Result<User, AppError>> {
+    this.confirmPhoneCalls.push(code);
+    return Promise.resolve(this.confirmPhoneResult ?? this.result);
   }
 
   signOut(): Promise<Result<void, AppError>> {

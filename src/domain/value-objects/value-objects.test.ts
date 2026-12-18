@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  IdentifierRequiredError,
   InvalidArticleReferenceError,
   InvalidBarNumberError,
   InvalidConversationTitleError,
@@ -12,11 +13,12 @@ import { ArticleReference } from './article-reference';
 import { BarRegistrationNumber } from './bar-registration-number';
 import { CONVERSATION_TITLE_MAX, ConversationTitle } from './conversation-title';
 import { toWesternDigits } from './digits';
-import { EgyptianPhoneNumber } from './egyptian-phone-number';
+import { EgyptianPhoneNumber, displayPhone } from './egyptian-phone-number';
 import { Email } from './email';
 import { toggleFeedback } from './feedback';
 import { directionOf, isLocale, parseLocale } from './locale';
 import { Password, passwordStrength } from './password';
+import { identifierValue, looksLikeEmail, parseSignInIdentifier } from './sign-in-identifier';
 import { VerificationCode } from './verification-code';
 
 describe('locale', () => {
@@ -88,6 +90,46 @@ describe('EgyptianPhoneNumber', () => {
 
   it.each(['', '123', '01312345678', '0101234567', '010123456789', 'abc'])('rejects %s', (raw) => {
     expect(() => EgyptianPhoneNumber.create(raw)).toThrow(InvalidPhoneNumberError);
+  });
+
+  it('ignores the direction marks a number copied out of Arabic text carries', () => {
+    expect(EgyptianPhoneNumber.create('\u200e+20 114 552 7650\u200f').e164).toBe('+201145527650');
+    expect(EgyptianPhoneNumber.create('\u2066٠١١٤٥٥٢٧٦٥٠\u2069').e164).toBe('+201145527650');
+  });
+
+  it('is written locally with its leading zero', () => {
+    expect(EgyptianPhoneNumber.create('+201145527650').local).toBe('01145527650');
+  });
+
+  it('displays a stored number as one run of digits, and anything else as it came', () => {
+    // No spaces: digit groups split by spaces are laid out right to left in an Arabic sentence.
+    expect(displayPhone('+201012345678')).toBe('01012345678');
+    expect(displayPhone('+44 20 7946 0000')).toBe('+44 20 7946 0000');
+    expect(displayPhone(null)).toBeNull();
+    expect(displayPhone('')).toBeNull();
+  });
+});
+
+describe('sign-in identifier', () => {
+  it('reads anything with an @ as an email and the rest as a number', () => {
+    expect(looksLikeEmail('a@b.co')).toBe(true);
+    expect(looksLikeEmail('01012345678')).toBe(false);
+
+    const email = parseSignInIdentifier('  Mona@Example.com ');
+    expect(email.kind).toBe('email');
+    expect(identifierValue(email)).toBe('mona@example.com');
+
+    const phone = parseSignInIdentifier(' ٠١٠ ١٢٣٤ ٥٦٧٨ ');
+    expect(phone.kind).toBe('phone');
+    expect(identifierValue(phone)).toBe('+201012345678');
+  });
+
+  it('reports the error of the kind it looks like', () => {
+    expect(() => parseSignInIdentifier('   ')).toThrow(IdentifierRequiredError);
+    expect(() => parseSignInIdentifier('mona@')).toThrow(InvalidEmailError);
+    expect(() => parseSignInIdentifier('0101')).toThrow(InvalidPhoneNumberError);
+    // An email typed without its @ is not guessed at: it is a number, and not a valid one.
+    expect(() => parseSignInIdentifier('mona.example.com')).toThrow(InvalidPhoneNumberError);
   });
 });
 

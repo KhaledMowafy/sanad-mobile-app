@@ -34,7 +34,10 @@ function Navigator() {
           contentStyle: { backgroundColor: colors.bg },
           animation: 'fade',
         }}
-      />
+      >
+        {/* No swiping back off the screen that adds a required number: nothing behind it is open. */}
+        <Stack.Screen name="add-phone" options={{ gestureEnabled: false }} />
+      </Stack>
     </>
   );
 }

@@ -16,10 +16,17 @@ export type AppError =
   | {
       readonly kind: 'forbidden';
       /**
-       * Why, when the backend says. "email_not_verified" routes to the code screen,
-       * "account_locked" carries the minutes left, "account_inactive" needs support.
+       * Why, when the backend says. "not_verified" (the number, or for an older account the
+       * email, was never confirmed) routes to the code screen, "phone_required" to the screen
+       * that adds a number, "account_locked" carries the minutes left, "account_inactive" needs
+       * support.
        */
-      readonly code?: 'email_not_verified' | 'account_inactive' | 'account_locked' | undefined;
+      readonly code?:
+        | 'not_verified'
+        | 'phone_required'
+        | 'account_inactive'
+        | 'account_locked'
+        | undefined;
       readonly minutes?: number | undefined;
     }
   | { readonly kind: 'not_found' }

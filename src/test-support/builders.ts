@@ -56,6 +56,8 @@ export function user(overrides: Partial<User> = {}): User {
     name: 'منى الشربيني',
     email: 'mona@example.com',
     phone: '+201012345678',
+    pendingPhone: null,
+    phoneRequired: false,
     accountKind: 'lawyer',
     barRegistrationNumber: null,
     professionalTitle: 'محامية بالنقض',

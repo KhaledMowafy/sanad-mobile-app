@@ -8,6 +8,11 @@ export interface FormFailure {
   formParams: Record<string, string | number>;
 }
 
+/** Which form field a conflict belongs to: a number already registered, or an address. */
+function conflictField(code: string): string {
+  return code.startsWith('phone') ? 'phone' : 'email';
+}
+
 /**
  * Reduces a failure to stable codes the screens translate. An unverified account is handled before
  * this (it goes to the code screen), so it never arrives as a message.
@@ -23,7 +28,7 @@ export function failureOf(error: AppError, unauthenticatedAs = 'invalid_credenti
         formError: error.fields._form ? 'unavailable' : null,
       };
     case 'conflict':
-      return { ...empty, fieldErrors: { email: error.code } };
+      return { ...empty, fieldErrors: { [conflictField(error.code)]: error.code } };
     case 'unauthenticated':
       return { ...empty, formError: unauthenticatedAs };
     case 'rate_limited':

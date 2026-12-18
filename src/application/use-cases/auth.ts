@@ -1,8 +1,12 @@
 import type { AccountKind } from '@/domain/entities/user';
 import { BarRegistrationNumber } from '@/domain/value-objects/bar-registration-number';
-import { Email } from '@/domain/value-objects/email';
 import { EgyptianPhoneNumber } from '@/domain/value-objects/egyptian-phone-number';
 import { Password } from '@/domain/value-objects/password';
+import {
+  identifierValue,
+  parseSignInIdentifier,
+  type SignInIdentifier,
+} from '@/domain/value-objects/sign-in-identifier';
 import { VerificationCode } from '@/domain/value-objects/verification-code';
 import { FieldValidator, type AppError } from '../errors';
 import type { UserDto } from '../dto/dto';
@@ -10,35 +14,43 @@ import { toUserDto } from '../dto/mappers';
 import type { AuthService } from '../ports/auth';
 import { err, ok, type Result } from '../result';
 
+/** A name as the backend will keep it: runs of spaces collapsed, ends trimmed. */
+const cleanName = (raw: string) => raw.replace(/\s+/g, ' ').trim();
+
 export class SignIn {
   constructor(private readonly auth: AuthService) {}
 
-  async execute(input: { email: string; password: string }): Promise<Result<UserDto, AppError>> {
+  /**
+   * `identifier` is the one sign-in field: a mobile number, or an email (anything with an @) for
+   * an account from before phones.
+   */
+  async execute(input: { identifier: string; password: string }): Promise<Result<UserDto, AppError>> {
     const validator = new FieldValidator();
-    const email = validator.run('email', () => Email.create(input.email));
+    const identifier = validator.run('identifier', () => parseSignInIdentifier(input.identifier));
     // Existing passwords are not re-validated against the sign-up rules.
     if (input.password.length === 0) validator.fail('password', 'password_required');
-    if (!email || validator.hasErrors) return err(validator.toError());
+    if (!identifier || validator.hasErrors) return err(validator.toError());
 
-    const result = await this.auth.signIn(email, input.password);
+    const result = await this.auth.signIn(identifier, input.password);
     return result.ok ? ok(toUserDto(result.value)) : result;
   }
 }
 
 export interface SignUpInput {
-  readonly name: string;
-  readonly email: string;
+  readonly firstName: string;
+  readonly lastName: string;
+  readonly phone: string;
   readonly password: string;
+  readonly passwordConfirm: string;
   readonly acceptedTerms: boolean;
   /** Not stored by the backend yet. Validated only when provided. */
   readonly accountKind?: AccountKind | undefined;
-  readonly phone?: string | null | undefined;
   readonly barRegistrationNumber?: string | null | undefined;
 }
 
 export interface RegistrationDto {
-  /** The normalised address the code was sent to. */
-  readonly email: string;
+  /** The number the code was texted to, as the backend stored it (+201XXXXXXXXX). */
+  readonly phone: string;
 }
 
 export class SignUp {
@@ -47,17 +59,16 @@ export class SignUp {
   async execute(input: SignUpInput): Promise<Result<RegistrationDto, AppError>> {
     const validator = new FieldValidator();
 
-    const name = input.name.replace(/\s+/g, ' ').trim();
-    if (name.length === 0) validator.fail('name', 'name_required');
+    const firstName = cleanName(input.firstName);
+    if (firstName.length === 0) validator.fail('firstName', 'first_name_required');
+    const lastName = cleanName(input.lastName);
+    if (lastName.length === 0) validator.fail('lastName', 'last_name_required');
 
-    const email = validator.run('email', () => Email.create(input.email));
+    const phone = validator.run('phone', () => EgyptianPhoneNumber.create(input.phone));
     const password = validator.run('password', () => Password.create(input.password));
-
-    const phoneRaw = input.phone?.trim() ?? '';
-    const phone =
-      phoneRaw.length === 0
-        ? null
-        : (validator.run('phone', () => EgyptianPhoneNumber.create(phoneRaw)) ?? null);
+    if (password && input.passwordConfirm !== input.password) {
+      validator.fail('passwordConfirm', 'password_mismatch');
+    }
 
     const barRaw = input.barRegistrationNumber?.trim() ?? '';
     const bar =
@@ -67,71 +78,180 @@ export class SignUp {
           null);
 
     if (!input.acceptedTerms) validator.fail('acceptedTerms', 'terms_required');
-    if (validator.hasErrors || !email || !password) return err(validator.toError());
+    if (validator.hasErrors || !phone || !password) return err(validator.toError());
 
     const result = await this.auth.signUp({
-      name,
-      email,
+      firstName,
+      lastName,
+      phone,
       password,
       accountKind: input.accountKind ?? null,
-      phone,
       barRegistrationNumber: bar,
     });
-    return result.ok ? ok({ email: email.value }) : result;
+    return result.ok ? ok({ phone: result.value.phone }) : result;
   }
 }
 
-export class VerifyEmail {
+/**
+ * How finishing a sign-up went once the code was accepted. The account is confirmed either way;
+ * `signedIn: false` means the automatic sign-in did not go through (a throttle, a dropped
+ * connection), so the person signs in by hand.
+ */
+export type SignUpConfirmationDto =
+  | { readonly signedIn: true; readonly user: UserDto }
+  | { readonly signedIn: false; readonly reason: AppError };
+
+/**
+ * The last step of sign-up: the texted code confirms the number, then the account signs in with
+ * the number and the password just chosen. The password is held by the caller only for this.
+ */
+export class ConfirmSignUp {
   constructor(private readonly auth: AuthService) {}
 
-  async execute(input: { email: string; code: string }): Promise<Result<void, AppError>> {
+  async execute(input: {
+    phone: string;
+    code: string;
+    password: string;
+  }): Promise<Result<SignUpConfirmationDto, AppError>> {
     const validator = new FieldValidator();
-    const email = validator.run('email', () => Email.create(input.email));
+    const phone = validator.run('phone', () => EgyptianPhoneNumber.create(input.phone));
     const code = validator.run('code', () => VerificationCode.create(input.code));
-    if (!email || !code) return err(validator.toError());
-    return this.auth.verifyEmail(email, code.value);
+    if (!phone || !code) return err(validator.toError());
+
+    const verified = await this.auth.verifyPhone(phone, code.value);
+    if (!verified.ok) return verified;
+
+    const signedIn = await this.auth.signIn({ kind: 'phone', phone }, input.password);
+    return ok(
+      signedIn.ok
+        ? { signedIn: true, user: toUserDto(signedIn.value) }
+        : { signedIn: false, reason: signedIn.error },
+    );
+  }
+}
+
+/**
+ * Confirms an account that never finished sign-up, found again at sign-in: by its number, or by
+ * its email for one registered before phones.
+ */
+export class VerifyAccount {
+  constructor(private readonly auth: AuthService) {}
+
+  async execute(input: { identifier: string; code: string }): Promise<Result<void, AppError>> {
+    const validator = new FieldValidator();
+    const identifier = validator.run('identifier', () => parseSignInIdentifier(input.identifier));
+    const code = validator.run('code', () => VerificationCode.create(input.code));
+    if (!identifier || !code) return err(validator.toError());
+    return identifier.kind === 'phone'
+      ? this.auth.verifyPhone(identifier.phone, code.value)
+      : this.auth.verifyEmail(identifier.email, code.value);
   }
 }
 
 export class ResendVerification {
   constructor(private readonly auth: AuthService) {}
 
-  async execute(input: { email: string }): Promise<Result<void, AppError>> {
+  async execute(input: { identifier: string }): Promise<Result<void, AppError>> {
     const validator = new FieldValidator();
-    const email = validator.run('email', () => Email.create(input.email));
-    if (!email) return err(validator.toError());
-    return this.auth.resendVerification(email);
+    const identifier = validator.run('identifier', () => parseSignInIdentifier(input.identifier));
+    if (!identifier) return err(validator.toError());
+    return this.auth.resendVerification(identifier);
   }
+}
+
+export interface ResetRequestDto {
+  /** The normalised number or address the code went to, for the next step. */
+  readonly identifier: string;
 }
 
 export class RequestPasswordReset {
   constructor(private readonly auth: AuthService) {}
 
-  async execute(input: { email: string }): Promise<Result<RegistrationDto, AppError>> {
+  async execute(input: { identifier: string }): Promise<Result<ResetRequestDto, AppError>> {
     const validator = new FieldValidator();
-    const email = validator.run('email', () => Email.create(input.email));
-    if (!email) return err(validator.toError());
+    const identifier = validator.run('identifier', () => parseSignInIdentifier(input.identifier));
+    if (!identifier) return err(validator.toError());
 
-    const result = await this.auth.requestPasswordReset(email);
-    return result.ok ? ok({ email: email.value }) : result;
+    const result = await this.auth.requestPasswordReset(identifier);
+    return result.ok ? ok({ identifier: identifierValue(identifier) }) : result;
   }
 }
 
+function resetFields(input: { identifier: string; code: string }): {
+  validator: FieldValidator;
+  identifier: SignInIdentifier | undefined;
+  code: VerificationCode | undefined;
+} {
+  const validator = new FieldValidator();
+  const identifier = validator.run('identifier', () => parseSignInIdentifier(input.identifier));
+  const code = validator.run('code', () => VerificationCode.create(input.code));
+  return { validator, identifier, code };
+}
+
+/** Step two of a reset: the code is checked, not spent, before the new password is asked for. */
+export class CheckResetCode {
+  constructor(private readonly auth: AuthService) {}
+
+  async execute(input: { identifier: string; code: string }): Promise<Result<void, AppError>> {
+    const { validator, identifier, code } = resetFields(input);
+    if (!identifier || !code) return err(validator.toError());
+    return this.auth.checkResetCode(identifier, code.value);
+  }
+}
+
+/** Step three of a reset: the new password, with the code that was checked. */
 export class ResetPassword {
   constructor(private readonly auth: AuthService) {}
 
   async execute(input: {
-    email: string;
+    identifier: string;
     code: string;
     password: string;
+    passwordConfirm: string;
   }): Promise<Result<void, AppError>> {
-    const validator = new FieldValidator();
-    const email = validator.run('email', () => Email.create(input.email));
-    const code = validator.run('code', () => VerificationCode.create(input.code));
+    const { validator, identifier, code } = resetFields(input);
     const password = validator.run('password', () => Password.create(input.password));
-    if (!email || !code || !password) return err(validator.toError());
+    if (password && input.passwordConfirm !== input.password) {
+      validator.fail('passwordConfirm', 'password_mismatch');
+    }
+    if (validator.hasErrors || !identifier || !code || !password) return err(validator.toError());
 
-    return this.auth.resetPassword(email, code.value, password);
+    return this.auth.resetPassword(identifier, code.value, password);
+  }
+}
+
+export interface AddedPhoneDto {
+  /** The number the code was texted to, +201XXXXXXXXX. */
+  readonly phone: string;
+}
+
+/**
+ * For an account without a confirmed number: texts a code to the number given. Nothing else in
+ * the app works for such an account until `ConfirmPhone` succeeds.
+ */
+export class AddPhone {
+  constructor(private readonly auth: AuthService) {}
+
+  async execute(input: { phone: string }): Promise<Result<AddedPhoneDto, AppError>> {
+    const validator = new FieldValidator();
+    const phone = validator.run('phone', () => EgyptianPhoneNumber.create(input.phone));
+    if (!phone) return err(validator.toError());
+
+    const result = await this.auth.addPhone(phone);
+    return result.ok ? ok({ phone: phone.e164 }) : result;
+  }
+}
+
+export class ConfirmPhone {
+  constructor(private readonly auth: AuthService) {}
+
+  async execute(input: { code: string }): Promise<Result<UserDto, AppError>> {
+    const validator = new FieldValidator();
+    const code = validator.run('code', () => VerificationCode.create(input.code));
+    if (!code) return err(validator.toError());
+
+    const result = await this.auth.confirmPhone(code.value);
+    return result.ok ? ok(toUserDto(result.value)) : result;
   }
 }
 

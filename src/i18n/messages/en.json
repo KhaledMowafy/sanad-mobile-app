@@ -184,11 +184,18 @@
       "name": "Full name",
       "code": "Verification code",
       "showPassword": "Show password",
-      "hidePassword": "Hide password"
+      "hidePassword": "Hide password",
+      "firstName": "First name",
+      "lastName": "Last name",
+      "phone": "Mobile number",
+      "phonePlaceholder": "01012345678",
+      "phoneHint": "An Egyptian mobile number. We will text a confirmation code to it.",
+      "passwordConfirm": "Confirm password",
+      "emailOlder": "Email address"
     },
     "signIn": {
       "title": "Sign in",
-      "subtitle": "Welcome back. Enter your details to continue to your conversations.",
+      "subtitle": "Welcome back. Enter your mobile number and password to continue to your conversations.",
       "submit": "Sign in",
       "submitting": "Signing in",
       "noAccount": "Don't have an account?",
@@ -202,7 +209,7 @@
     },
     "signUp": {
       "title": "Create an account",
-      "subtitle": "Two minutes to start your first legal conversation.",
+      "subtitle": "Two minutes to start your first legal conversation. We will confirm your mobile number by text message.",
       "submit": "Create account",
       "submitting": "Creating your account",
       "terms": "I agree to the <terms>Terms of use</terms> and the <privacy>Privacy policy</privacy>, and I understand that Sanadak does not replace a lawyer.",
@@ -213,17 +220,22 @@
       "ruleUppercase": "At least one uppercase letter (A-Z)",
       "ruleSpecial": "At least one special character",
       "ruleMet": "Met",
-      "ruleUnmet": "Not met yet"
+      "ruleUnmet": "Not met yet",
+      "codeTitle": "Confirm your mobile number",
+      "codeSubmit": "Confirm the number",
+      "codeSubmitting": "Confirming",
+      "editPhone": "Change your details or number"
     },
     "verify": {
       "title": "Enter your verification code",
-      "subtitle": "We sent a six-digit code to your email. Enter it to activate your account.",
+      "subtitle": "Enter the six-digit code we texted to your mobile number to activate your account.",
       "sentTo": "The code was sent to <addr>{email}</addr>",
       "submit": "Verify account",
       "submitting": "Verifying",
       "resend": "Send a new code",
-      "resent": "We sent a new code to your email.",
-      "backToSignIn": "Back to sign in"
+      "resent": "If the account is waiting to be activated, we sent a new code.",
+      "backToSignIn": "Back to sign in",
+      "subtitleEmail": "We sent a six-digit code to your email. Enter it to activate your account."
     },
     "errors": {
       "invalid_email": "Enter a valid email address.",
@@ -238,28 +250,66 @@
       "invalid_verification_code": "The code has six digits.",
       "code_rejected": "That code is wrong or has expired. Request a new one.",
       "email_registered": "This email is already registered. <link>Sign in</link> instead.",
-      "invalid_credentials": "The email or password is incorrect.",
+      "invalid_credentials": "The mobile number or password is incorrect.",
       "rate_limited": "Too many attempts. Wait a little and try again.",
       "unavailable": "We could not reach the service. Try again shortly.",
       "forbidden": "This request cannot be completed for your account.",
       "account_inactive": "This account is inactive. Contact support to have it reactivated.",
-      "account_locked": "This account is locked for now. Try again in {minutes} minutes."
+      "account_locked": "This account is locked for now. Try again in {minutes} minutes.",
+      "identifier_required": "Enter your mobile number.",
+      "invalid_phone": "Enter a valid Egyptian mobile number, such as 01012345678.",
+      "first_name_required": "Enter your first name.",
+      "last_name_required": "Enter your last name.",
+      "password_mismatch": "The passwords do not match.",
+      "phone_registered": "This number is already registered. <link>Sign in</link> instead.",
+      "phone_in_use": "This number belongs to another account. Use a different one.",
+      "not_verified": "This account is not activated yet. Enter the verification code first.",
+      "phone_required": "Add and confirm your mobile number to continue.",
+      "invalid_credentials_email": "The email or password is incorrect."
     },
     "forgot": {
       "title": "Reset your password",
-      "subtitle": "Enter your email and we will send a code to set a new password.",
+      "subtitle": "Enter your mobile number and we will text it a code to set a new password.",
       "submit": "Send the code",
       "submitting": "Sending",
       "back": "Back to sign in"
     },
     "reset": {
       "title": "Set a new password",
-      "subtitle": "If that address is registered, we have sent it a six-digit code.",
+      "subtitle": "If that account is registered with us, we have sent it a six-digit code.",
       "newPassword": "New password",
       "submit": "Change password",
       "submitting": "Changing",
       "resend": "Send a new code",
-      "resent": "If the address is registered, we sent a new code."
+      "resent": "If the account is registered, we sent a new code.",
+      "codeSubmit": "Continue",
+      "codeSubmitting": "Checking",
+      "passwordSubtitle": "Choose a new password for your account.",
+      "otherCode": "Enter a different code"
+    },
+    "identifier": {
+      "phoneHint": "The mobile number you signed up with, such as 01012345678.",
+      "emailHint": "For accounts created with an email before sign-in moved to mobile numbers.",
+      "useEmail": "Created your account with an email? Use it instead",
+      "usePhone": "Use your mobile number instead"
+    },
+    "code": {
+      "sentTo": "We texted a six-digit code to {phone}.",
+      "resend": "Send a new code",
+      "resendIn": "Send a new code in {time}",
+      "resent": "We sent a new code."
+    },
+    "addPhone": {
+      "title": "Add your mobile number",
+      "subtitle": "Sanadak now signs you in with your mobile number. Add yours and confirm it with the code we text to it to continue to your account.",
+      "signedInAs": "You are signed in as {name}.",
+      "submit": "Send the code",
+      "submitting": "Sending",
+      "codeTitle": "Enter the confirmation code",
+      "confirm": "Confirm and continue",
+      "confirming": "Confirming",
+      "editPhone": "Change the number",
+      "signOut": "Sign out"
     }
   },
   "app": {
@@ -347,10 +397,11 @@
           "invalid_request": "The request could not be sent. Check what you entered and try again.",
           "server_error": "Something went wrong on our side. Try again shortly.",
           "not_found": "This conversation does not exist.",
-          "email_not_verified": "Verify your email first, then try again.",
           "limit_plan_tokens": "You have used your plan's tokens. Buy a top-up or upgrade.",
           "limit_no_plan": "You have no active plan. Choose a plan to continue.",
-          "limit_pages": "You have used your plan's page reads. Upgrade, or paste the text instead of attaching it."
+          "limit_pages": "You have used your plan's page reads. Upgrade, or paste the text instead of attaching it.",
+          "not_verified": "Activate your account first, then try again.",
+          "phone_required": "Add and confirm your mobile number first, then try again."
         },
         "limits": "Up to {count} files, {size} MB each. Only the first {pages} pages of a PDF are read.",
         "pasted": "Pasted text {n}",
@@ -438,7 +489,6 @@
       "stream_failed": "The connection dropped before the answer was complete.",
       "attachment_not_uploaded": "Attachments are not available yet.",
       "unknown": "Something unexpected happened. Try again.",
-      "email_not_verified": "Verify your email address first, then try again.",
       "account_inactive": "This account is inactive. Contact support.",
       "account_locked": "The account is locked for now. Try later.",
       "retry": "Try again",
@@ -447,7 +497,9 @@
       "limit_monthly_tokens": "You have used this month's allowance.",
       "limit_plan_tokens": "You have used your plan's tokens. Buy a top-up or upgrade.",
       "limit_no_plan": "You have no active plan. Choose a plan to continue.",
-      "limit_pages": "You have used your plan's page reads. Upgrade, or paste the text instead of attaching it."
+      "limit_pages": "You have used your plan's page reads. Upgrade, or paste the text instead of attaching it.",
+      "not_verified": "Activate your account first, then try again.",
+      "phone_required": "Add and confirm your mobile number first, then try again."
     },
     "demo": "Demo mode: the data shown is sample data, not from your account.",
     "usage": {
@@ -619,7 +671,7 @@
       "email": "Email",
       "role": "Account type",
       "provider": "Sign-in method",
-      "verified": "Email verification",
+      "verified": "Account activation",
       "status": "Account status",
       "createdAt": "Created",
       "lastLogin": "Last sign-in",
@@ -631,12 +683,16 @@
       "roles": {
         "SUPERUSER": "Super administrator",
         "ADMIN": "Administrator",
-        "USER": "User"
+        "USER": "User",
+        "MEMBER": "User"
       },
       "providers": {
         "LOCAL": "Email and password",
-        "GOOGLE": "Google account"
-      }
+        "GOOGLE": "Google account",
+        "SANADTECH": "Mobile number and password",
+        "APPLE": "Apple account"
+      },
+      "phone": "Mobile number"
     },
     "usage": {
       "title": "Usage",

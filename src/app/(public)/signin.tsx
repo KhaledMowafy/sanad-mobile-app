@@ -2,14 +2,17 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { AuthFrame } from '@/components/auth/auth-frame';
+import { IdentifierField } from '@/components/auth/identifier-field';
 import { Banner } from '@/components/ui/banner';
 import { Button } from '@/components/ui/button';
 import { RichText } from '@/components/ui/rich-text';
 import { AppText } from '@/components/ui/text';
 import { TextField } from '@/components/ui/text-field';
+import { looksLikeEmail } from '@/domain/value-objects/sign-in-identifier';
 import { useT } from '@/i18n/use-t';
 import { getContainer } from '@/infrastructure/di/container';
 import { failureOf, type FormFailure } from '@/presentation/auth/failure';
+import { editableIdentifier } from '@/presentation/auth/identifier';
 import { useAuth } from '@/stores/auth-store';
 
 export default function SignIn() {
@@ -17,10 +20,10 @@ export default function SignIn() {
   const errors = useT('auth.errors');
   const fields = useT('auth.fields');
   const router = useRouter();
-  const params = useLocalSearchParams<{ verified?: string; reset?: string; email?: string }>();
+  const params = useLocalSearchParams<{ verified?: string; reset?: string; identifier?: string }>();
   const setUser = useAuth((s) => s.setUser);
 
-  const [email, setEmail] = useState(params.email ?? '');
+  const [identifier, setIdentifier] = useState(() => editableIdentifier(params.identifier));
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<FormFailure | null>(null);
@@ -32,19 +35,25 @@ export default function SignIn() {
     if (busy) return;
     setBusy(true);
     setFailure(null);
-    const result = await getContainer().useCases.signIn.execute({ email, password });
+    const result = await getContainer().useCases.signIn.execute({ identifier, password });
     setBusy(false);
 
     if (result.ok) {
+      // An account that still needs a number is sent on to add one by the layout.
       setUser(result.value);
       return;
     }
-    // An account that was never verified goes to the code screen with its address filled in.
-    if (result.error.kind === 'forbidden' && result.error.code === 'email_not_verified') {
-      router.push({ pathname: '/verify-email', params: { email: email.trim().toLowerCase() } });
+    // An account that was never confirmed goes to the code screen with its number filled in.
+    if (result.error.kind === 'forbidden' && result.error.code === 'not_verified') {
+      router.push({ pathname: '/verify-account', params: { identifier: identifier.trim() } });
       return;
     }
-    setFailure(failureOf(result.error));
+    setFailure(
+      failureOf(
+        result.error,
+        looksLikeEmail(identifier) ? 'invalid_credentials_email' : 'invalid_credentials',
+      ),
+    );
   };
 
   return (
@@ -57,17 +66,10 @@ export default function SignIn() {
         </Banner>
       ) : null}
 
-      <TextField
-        label={fields('email')}
-        value={email}
-        onChangeText={setEmail}
-        placeholder={fields('emailPlaceholder')}
-        keyboardType="email-address"
-        autoComplete="email"
-        textContentType="username"
-        autoCorrect={false}
-        ltr
-        error={message(failure?.fieldErrors.email)}
+      <IdentifierField
+        value={identifier}
+        onChangeText={setIdentifier}
+        error={message(failure?.fieldErrors.identifier)}
       />
       <TextField
         label={fields('password')}
@@ -82,7 +84,9 @@ export default function SignIn() {
 
       <Pressable
         accessibilityRole="link"
-        onPress={() => router.push({ pathname: '/forgot-password', params: { email } })}
+        onPress={() =>
+          router.push({ pathname: '/forgot-password', params: { identifier: identifier.trim() } })
+        }
         style={styles.forgot}
       >
         <AppText variant="small" tone="primary" weight={600}>
@@ -110,7 +114,7 @@ export default function SignIn() {
         <Pressable
           accessibilityRole="link"
           onPress={() =>
-            router.push({ pathname: '/verify-email', params: { email: email.trim().toLowerCase() } })
+            router.push({ pathname: '/verify-account', params: { identifier: identifier.trim() } })
           }
         >
           <AppText variant="small" tone="primary" weight={600}>

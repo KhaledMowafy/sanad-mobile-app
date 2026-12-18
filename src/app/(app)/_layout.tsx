@@ -6,11 +6,15 @@ import { Banner } from '@/components/ui/banner';
 import { Button } from '@/components/ui/button';
 import { Screen } from '@/components/ui/screen';
 import { useT } from '@/i18n/use-t';
+import { redirectFor } from '@/presentation/auth/session-status';
 import { useAuth } from '@/stores/auth-store';
 import { useLimits } from '@/stores/limits-store';
 import { useTheme } from '@/theme/theme';
 
-/** The signed-in app. Anyone else is sent to the welcome page. */
+/**
+ * The signed-in app. Anyone else is sent to the welcome page, and an account that still needs a
+ * phone number to the screen that adds one: nothing here renders for it.
+ */
 export default function AppLayout() {
   const status = useAuth((s) => s.status);
   const bootstrap = useAuth((s) => s.bootstrap);
@@ -24,7 +28,8 @@ export default function AppLayout() {
     if (status === 'signedIn') void loadLimits();
   }, [status, loadLimits]);
 
-  if (status === 'signedOut') return <Redirect href="/welcome" />;
+  const away = redirectFor('app', status);
+  if (away) return <Redirect href={away} />;
 
   if (status !== 'signedIn') {
     // The service could not be reached: that is not a sign-out, so offer a retry.

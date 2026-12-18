@@ -7,6 +7,10 @@ import {
   UploadAttachment,
 } from '@/application/use-cases/attachments';
 import {
+  AddPhone,
+  CheckResetCode,
+  ConfirmPhone,
+  ConfirmSignUp,
   GetCurrentUser,
   RequestPasswordReset,
   ResendVerification,
@@ -15,7 +19,7 @@ import {
   SignOut,
   DeleteAccount,
   SignUp,
-  VerifyEmail,
+  VerifyAccount,
 } from '@/application/use-cases/auth';
 import {
   GetCatalogue,
@@ -63,6 +67,16 @@ export function onSessionExpired(listener: () => void): () => void {
   return () => expiredListeners.delete(listener);
 }
 
+/**
+ * What the screens listen to: the backend refused a request because the account has no confirmed
+ * phone number, so it must add one before anything else.
+ */
+const phoneRequiredListeners = new Set<() => void>();
+export function onPhoneRequired(listener: () => void): () => void {
+  phoneRequiredListeners.add(listener);
+  return () => phoneRequiredListeners.delete(listener);
+}
+
 const clock: Clock = { now: () => new Date() };
 
 /** Random enough for the ids of messages that exist only on this phone until the backend names them. */
@@ -83,6 +97,7 @@ function build() {
     timeoutMs: REQUEST_TIMEOUT_MS,
     streamTimeoutMs: STREAM_TIMEOUT_MS,
     tokens,
+    onPhoneRequired: () => phoneRequiredListeners.forEach((listener) => listener()),
   });
 
   const auth = new HttpAuthService(client, session);
@@ -101,10 +116,14 @@ function build() {
     useCases: {
       signIn: new SignIn(auth),
       signUp: new SignUp(auth),
-      verifyEmail: new VerifyEmail(auth),
+      confirmSignUp: new ConfirmSignUp(auth),
+      verifyAccount: new VerifyAccount(auth),
       resendVerification: new ResendVerification(auth),
       requestPasswordReset: new RequestPasswordReset(auth),
+      checkResetCode: new CheckResetCode(auth),
       resetPassword: new ResetPassword(auth),
+      addPhone: new AddPhone(auth),
+      confirmPhone: new ConfirmPhone(auth),
       signOut: new SignOut(auth),
       deleteAccount: new DeleteAccount(auth),
       getCurrentUser: new GetCurrentUser(auth),

@@ -5,7 +5,7 @@ React Native (Expo SDK 58, Expo Router) client for the same backend as the websi
 ## What it covers
 
 - Welcome page: hero ask box, use-case cards, features, comparison, how it works, plans from `/billing/plans`, privacy, FAQ, footer.
-- Account: sign in, sign up, email verification, forgot and reset password. Tokens live in the secure keychain/keystore.
+- Account: sign up and sign in by Egyptian mobile number, confirmed by a code sent by SMS (older accounts can still sign in by email, then must add and confirm a number before anything else opens), forgot and reset password by SMS code. Tokens live in the secure keychain/keystore.
 - Chat: streamed answers with Markdown, sources opened in a sheet, conversation history with search, rename and delete, usage meters and limits, attachments (files, library photos, camera, long pasted text becomes `pasted-text-N.txt`), defence memo, contract review, catalogue documents and the contract wizard, Word files shared through the system share sheet.
 - Profile: account details, plan, usage breakdown. Billing: plans, top-ups, payment history, Paymob checkout in the system browser, then the app reads the payment status from the backend.
 

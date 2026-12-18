@@ -8,6 +8,8 @@ import { z } from 'zod';
 export const loginDataSchema = z.looseObject({
   access: z.string().min(1),
   refresh: z.string().min(1),
+  /** True for an account with no confirmed number: everything but adding one is refused. */
+  phone_required: z.boolean().nullish(),
 });
 
 /** Refresh may rotate the refresh token or leave it unchanged. */
@@ -20,7 +22,13 @@ export const apiUserSchema = z.looseObject({
   id: z.number(),
   first_name: z.string().nullish(),
   last_name: z.string().nullish(),
-  email: z.string(),
+  /** Null for an account made by phone without one. */
+  email: z.string().nullish(),
+  /** +201XXXXXXXXX once confirmed; null for an account from before phones. */
+  phone: z.string().nullish(),
+  /** A number being added, waiting for its SMS code. Only on /users/me. */
+  pending_phone: z.string().nullish(),
+  phone_required: z.boolean().nullish(),
   role: z.string().nullish(),
   provider: z.string().nullish(),
   is_active: z.boolean().nullish(),
