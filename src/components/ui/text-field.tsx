@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, TextInput, View, type TextInputProps } from 'rea
 import { useT } from '@/i18n/use-t';
 import { useTheme } from '@/theme/theme';
 import { radius, size } from '@/theme/tokens';
+import { useRevealFocused } from './screen';
 import { AppText } from './text';
 
 export interface TextFieldProps extends Omit<TextInputProps, 'style'> {
@@ -27,6 +28,7 @@ export const TextField = forwardRef<ComponentRef<typeof TextInput>, TextFieldPro
   const t = useT('auth.fields');
   const [shown, setShown] = useState(false);
   const [focused, setFocused] = useState(false);
+  const reveal = useRevealFocused();
 
   return (
     <View style={styles.wrap}>
@@ -51,6 +53,8 @@ export const TextField = forwardRef<ComponentRef<typeof TextInput>, TextFieldPro
           autoCapitalize={rest.autoCapitalize ?? 'none'}
           onFocus={(event) => {
             setFocused(true);
+            // With the keyboard already up, moving to another field moves the page with it.
+            reveal?.();
             rest.onFocus?.(event);
           }}
           onBlur={(event) => {
