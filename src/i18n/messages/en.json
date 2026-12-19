@@ -793,7 +793,7 @@
   },
   "billing": {
     "title": "Plans and top-ups",
-    "intro": "Choose the plan that fits your work. Usage is counted in tokens and page reads, and the plan renews monthly from the day you pay.",
+    "intro": "Choose the plan that fits your work. Usage is counted in tokens and page reads, and a plan runs from the day you pay for the time shown under its price.",
     "current": "Your current plan",
     "noPlan": "No active plan",
     "trial": "Trial",
@@ -806,6 +806,7 @@
     },
     "plans": "Plans",
     "monthly": "a month",
+    "forDays": "{days, plural, one {for {n} day} other {for {n} days}}",
     "tokens": "{count} tokens",
     "pages": "{count} page reads",
     "approxQuestions": "About {count} questions",

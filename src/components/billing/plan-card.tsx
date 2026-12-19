@@ -39,7 +39,7 @@ export function PlanCard({
           {formatEgp(plan.pricePiastres, locale)}
         </AppText>
         <AppText variant="small" tone="muted">
-          {t('monthly')}
+          {plan.days ? t('forDays', { days: plan.days, n: formatNumber(plan.days) }) : t('monthly')}
         </AppText>
       </View>
 

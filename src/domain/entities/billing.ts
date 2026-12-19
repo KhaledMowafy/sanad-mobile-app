@@ -7,6 +7,8 @@ export interface Plan {
   readonly pricePiastres: number;
   readonly tokens: number;
   readonly pages: number;
+  /** How long one period lasts, in days (Standard: 37). Null: a calendar month from the day it starts. */
+  readonly days: number | null;
   readonly active: boolean;
   readonly sort: number;
 }

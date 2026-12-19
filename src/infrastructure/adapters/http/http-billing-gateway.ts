@@ -21,6 +21,7 @@ const planSchema = z.looseObject({
   price_piastres: z.number(),
   tokens: z.number(),
   pages: z.number(),
+  days: z.number().nullish(),
   active: z.boolean().nullish(),
   sort: z.number().nullish(),
 });
@@ -102,6 +103,7 @@ const toPlan = (p: ApiPlan): Plan => ({
   pricePiastres: p.price_piastres,
   tokens: p.tokens,
   pages: p.pages,
+  days: p.days ?? null,
   active: p.active ?? true,
   sort: p.sort ?? 0,
 });

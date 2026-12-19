@@ -34,7 +34,7 @@ const rawPlan = (code: string, price: number, tokens: number, pages: number, sor
 const catalogue = {
   plans: [
     rawPlan('max', 160000, 8_000_000, 1000, 30),
-    rawPlan('standard', 30000, 1_000_000, 100, 10),
+    { ...rawPlan('standard', 30000, 1_000_000, 100, 10), days: 37 },
     rawPlan('pro', 80000, 3_000_000, 300, 20),
   ],
   packs: [
@@ -75,7 +75,10 @@ describe('HttpBillingGateway', () => {
       pricePiastres: 30000,
       tokens: 1_000_000,
       pages: 100,
+      days: 37,
     });
+    // A plan without days (or a backend from before them) runs a calendar month.
+    expect(result.ok && result.value.plans[1]?.days).toBeNull();
     expect(result.ok && result.value.packs[0]).toMatchObject({
       code: 'topup-500k',
       tokens: 500_000,
@@ -343,6 +346,7 @@ describe('what a plan can do from where the account stands', () => {
     pricePiastres: 0,
     tokens,
     pages: 0,
+    days: null,
     active: true,
     sort: 0,
   });
