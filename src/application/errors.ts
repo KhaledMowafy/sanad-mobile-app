@@ -12,7 +12,14 @@ export type AppError =
       /** Every reason the server gave per field, as stable codes (a field can fail several rules). */
       readonly details?: Readonly<Record<string, readonly string[]>>;
     }
-  | { readonly kind: 'unauthenticated' }
+  | {
+      readonly kind: 'unauthenticated';
+      /**
+       * "no_account" when signing in found no account with that number or address: the person
+       * should sign up, not try another password. Absent for a wrong password or an ended session.
+       */
+      readonly code?: 'no_account' | undefined;
+    }
   | {
       readonly kind: 'forbidden';
       /**

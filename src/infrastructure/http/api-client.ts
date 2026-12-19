@@ -147,7 +147,10 @@ function errorForStatus(status: number, envelope: Envelope | null): AppError {
         ...(details ? { details } : {}),
       };
     case 401:
-      return { kind: 'unauthenticated' };
+      // Login says when no account matches, apart from a wrong password, in the message.
+      return /no account/i.test(message ?? '')
+        ? { kind: 'unauthenticated', code: 'no_account' }
+        : { kind: 'unauthenticated' };
     case 403:
       return forbiddenReason(message);
     case 404:

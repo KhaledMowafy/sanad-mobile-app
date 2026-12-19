@@ -271,7 +271,9 @@
       "phone_in_use": "This number belongs to another account. Use a different one.",
       "not_verified": "This account is not activated yet. Enter the verification code first.",
       "phone_required": "Add and confirm your mobile number to continue.",
-      "invalid_credentials_email": "The email or password is incorrect."
+      "invalid_credentials_email": "The email or password is incorrect.",
+      "no_account": "No account is registered with this mobile number. Create an account to get started.",
+      "no_account_email": "No account is registered with this email. Create an account to get started."
     },
     "forgot": {
       "title": "Reset your password",

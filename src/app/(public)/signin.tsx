@@ -50,13 +50,21 @@ export default function SignIn() {
       router.push({ pathname: '/verify-account', params: { identifier: identifier.trim() } });
       return;
     }
-    setFailure(
-      failureOf(
-        result.error,
-        looksLikeEmail(identifier) ? 'invalid_credentials_email' : 'invalid_credentials',
-      ),
-    );
+    const email = looksLikeEmail(identifier);
+    // No account at all: say so, and offer sign-up, rather than blame the password.
+    if (result.error.kind === 'unauthenticated' && result.error.code === 'no_account') {
+      setFailure({
+        fieldErrors: {},
+        details: {},
+        formError: email ? 'no_account_email' : 'no_account',
+        formParams: {},
+      });
+      return;
+    }
+    setFailure(failureOf(result.error, email ? 'invalid_credentials_email' : 'invalid_credentials'));
   };
+
+  const noAccount = failure?.formError?.startsWith('no_account') ?? false;
 
   return (
     <AuthFrame title={t('title')} subtitle={method === 'email' ? t('subtitleEmail') : t('subtitle')}>
@@ -66,6 +74,9 @@ export default function SignIn() {
         <Banner tone="error">
           {message(failure.formError, failure.formParams) ?? errors('unavailable')}
         </Banner>
+      ) : null}
+      {noAccount ? (
+        <Button variant="secondary" label={t('createAccount')} onPress={() => router.replace('/signup')} />
       ) : null}
 
       <IdentifierField

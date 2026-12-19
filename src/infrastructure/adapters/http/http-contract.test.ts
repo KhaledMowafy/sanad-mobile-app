@@ -877,4 +877,16 @@ describe('sign in outcomes the app routes on', () => {
       error: { kind: 'unauthenticated' },
     });
   });
+
+  it('tells no account apart from a wrong password, so the screen can offer sign-up', async () => {
+    for (const message of [
+      'No account is registered with this mobile number.',
+      'No account is registered with this email address.',
+    ]) {
+      expect(await attempt(401, message)).toEqual({
+        ok: false,
+        error: { kind: 'unauthenticated', code: 'no_account' },
+      });
+    }
+  });
 });
