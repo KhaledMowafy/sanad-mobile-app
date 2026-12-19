@@ -4,28 +4,34 @@ import * as ImagePicker from 'expo-image-picker';
 import {
   ArrowUp,
   Camera,
+  CaretDown,
+  ChatCircleText,
+  Check,
+  FileArrowUp,
+  FileMagnifyingGlass,
   FileText,
   Files,
   Image as ImageIcon,
   Info,
   Paperclip,
+  PencilSimpleLine,
   Stop,
   X,
 } from 'phosphor-react-native';
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Linking, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import type { ChatAttachmentDto, UsageSnapshotDto } from '@/application/dto/dto';
-import { Sheet } from '@/components/ui/sheet';
+import { Sheet, useCloseThen } from '@/components/ui/sheet';
 import { AppText } from '@/components/ui/text';
 import { pastedTextName, pastedTextNumber } from '@/domain/entities/attachment';
 import { blockingLimit } from '@/domain/entities/usage';
-import { isDescribedTemplate } from '@/domain/entities/template';
+import { isDescribedTemplate, templateGroupOf, type TemplateGroup } from '@/domain/entities/template';
 import { useT, type Translator } from '@/i18n/use-t';
 import type { PickedFile } from '@/presentation/chat/attachment-client';
 import { ASK_MODE, type ComposerMode } from '@/presentation/chat/composer-mode';
 import { useLimits } from '@/stores/limits-store';
 import { useTheme } from '@/theme/theme';
-import { radius, size } from '@/theme/tokens';
+import { radius, size, type Colors } from '@/theme/tokens';
 import { UsageStrip } from './usage-strip';
 
 /** What the backend accepts as the typed text of a memo or a template draft. */
@@ -67,49 +73,34 @@ function insertedText(previous: string, next: string): { text: string; rest: str
   return { text: next.slice(start, next.length - end), rest: next.slice(0, start) + next.slice(next.length - end) };
 }
 
-function Pill({
-  label,
-  active,
-  onPress,
-  iconOnly = false,
-  children,
-}: {
-  label: string;
-  active: boolean;
-  onPress: () => void;
-  /** Shows only the icon; the label is still what a screen reader says. */
-  iconOnly?: boolean;
-  children?: React.ReactNode;
-}) {
-  const { colors } = useTheme();
-  return (
-    <Pressable
-      accessibilityRole="checkbox"
-      accessibilityState={{ checked: active }}
-      accessibilityLabel={label}
-      onPress={onPress}
-      style={[
-        styles.pill,
-        {
-          backgroundColor: active ? colors.primarySoft : 'transparent',
-          borderColor: active ? colors.primary : colors.border,
-        },
-      ]}
-    >
-      {children}
-      {iconOnly ? null : (
-        <AppText variant="caption" weight={600} tone={active ? 'primary' : 'muted'}>
-          {label}
-        </AppText>
-      )}
-    </Pressable>
-  );
+/**
+ * The five things the product does, as the website's cards show them, in the same order. Drafting
+ * a contract and a notice, service or request start from the catalogue: they open its picker on
+ * their own group, and what is picked sets the mode (or opens a contract's wizard).
+ */
+const TASKS = [
+  { key: 'question', Icon: ChatCircleText, tone: (c: Colors) => [c.infoBg, c.info] as const },
+  { key: 'memo', Icon: FileText, tone: (c: Colors) => [c.errorBg, c.error] as const },
+  { key: 'draft', Icon: PencilSimpleLine, tone: (c: Colors) => [c.primarySoft, c.primaryText] as const },
+  { key: 'review', Icon: FileMagnifyingGlass, tone: (c: Colors) => [c.successBg, c.success] as const },
+  { key: 'notice', Icon: FileArrowUp, tone: (c: Colors) => [c.accentSoft, c.accentText] as const },
+] as const;
+
+type TaskKey = (typeof TASKS)[number]['key'];
+
+/** Which of the five the mode is: a catalogue document counts under the card it is listed on. */
+function taskOf(mode: ComposerMode): TaskKey {
+  if (mode.kind === 'memo') return 'memo';
+  if (mode.kind === 'review') return 'review';
+  if (mode.kind === 'template') return templateGroupOf(mode.template) === 'contract' ? 'draft' : 'notice';
+  return 'question';
 }
 
 /**
  * Send asks in the chosen mode: a question, a defence memo, a contract review, or a catalogue
- * document. While an answer streams the send button becomes Stop. Text pasted past the box's
- * limit becomes a text file, as on the website.
+ * document. Which one is chosen from one menu, a legal question unless something else is picked,
+ * with the same five choices as the website's cards. While an answer streams the send button
+ * becomes Stop. Text pasted past the box's limit becomes a text file, as on the website.
  */
 export function Composer({
   onSend,
@@ -140,18 +131,24 @@ export function Composer({
   draftBusy?: boolean;
   mode?: ComposerMode;
   onModeChange?: (mode: ComposerMode) => void;
-  onOpenTemplates?: () => void;
+  /** Opens the catalogue on one group: contracts to draft, or notices, services and requests. */
+  onOpenTemplates?: (group: TemplateGroup | null) => void;
   onAttach?: (files: PickedFile[]) => void;
   onDetach?: (id: string) => void;
   onNewConversation: () => void;
 }) {
   const t = useT('chat.composer');
   const mobile = useT('mobile');
+  const cases = useT('useCases');
   const { colors, font } = useTheme();
   const limits = useLimits((s) => s.limits);
   const [value, setValue] = useState('');
   const [menu, setMenu] = useState(false);
+  const [tasks, setTasks] = useState(false);
   const [denied, setDenied] = useState(false);
+  const attachMenu = useCloseThen(useCallback(() => setMenu(false), []));
+  const taskMenu = useCloseThen(useCallback(() => setTasks(false), []));
+  const task = taskOf(mode);
   const pastes = useRef(0);
 
   const empty = value.trim().length === 0;
@@ -193,7 +190,6 @@ export function Composer({
   };
 
   const pickDocuments = async () => {
-    setMenu(false);
     const result = await DocumentPicker.getDocumentAsync({
       multiple: true,
       copyToCacheDirectory: true,
@@ -222,7 +218,6 @@ export function Composer({
     });
 
   const pickPhotos = async () => {
-    setMenu(false);
     // The system photo picker shows only what the person chooses, so it needs no permission.
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
@@ -233,7 +228,6 @@ export function Composer({
   };
 
   const takePhoto = async () => {
-    setMenu(false);
     const permission = await ImagePicker.requestCameraPermissionsAsync();
     if (!permission.granted) return setDenied(true);
     const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.9 });
@@ -342,34 +336,31 @@ export function Composer({
             </Pressable>
           ) : null}
 
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.pills}
-            style={styles.grow}
-            keyboardShouldPersistTaps="handled"
-          >
-            <Pill
-              label={mobile('mode.memo')}
-              active={mode.kind === 'memo'}
-              onPress={() => onModeChange?.(mode.kind === 'memo' ? ASK_MODE : { kind: 'memo' })}
-            />
-            <Pill
-              label={mobile('mode.review')}
-              active={mode.kind === 'review'}
-              onPress={() => onModeChange?.(mode.kind === 'review' ? ASK_MODE : { kind: 'review' })}
-            />
-            {onOpenTemplates ? (
-              <Pill
-                label={t('templates')}
-                active={mode.kind === 'template'}
-                onPress={onOpenTemplates}
-                iconOnly
+          <View style={styles.grow}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${cases('title')} ${cases(`${task}.label`)}`}
+              onPress={() => setTasks(true)}
+              style={[
+                styles.task,
+                {
+                  backgroundColor: task === 'question' ? 'transparent' : colors.primarySoft,
+                  borderColor: task === 'question' ? colors.border : colors.primary,
+                },
+              ]}
+            >
+              <AppText
+                variant="caption"
+                weight={600}
+                tone={task === 'question' ? 'muted' : 'primary'}
+                numberOfLines={1}
+                style={styles.taskLabel}
               >
-                <FileText size={14} color={mode.kind === 'template' ? colors.primaryText : colors.textMuted} />
-              </Pill>
-            ) : null}
-          </ScrollView>
+                {cases(`${task}.label`)}
+              </AppText>
+              <CaretDown size={12} weight="bold" color={task === 'question' ? colors.textMuted : colors.primaryText} />
+            </Pressable>
+          </View>
 
           {streaming ? (
             <Pressable
@@ -415,13 +406,63 @@ export function Composer({
         </AppText>
       </View>
 
-      <Sheet open={menu} onClose={() => setMenu(false)} title={mobile('attach.title')}>
+      <Sheet
+        open={tasks}
+        onClose={() => setTasks(false)}
+        onDismiss={taskMenu.onDismiss}
+        title={cases('title')}
+      >
+        {TASKS.map(({ key, Icon, tone }) => {
+          const [background, foreground] = tone(colors);
+          const chosen = key === task;
+          const choose = () => {
+            if (key === 'draft' || key === 'notice') {
+              // The catalogue is a sheet of its own, so it opens once this one has gone.
+              const group: TemplateGroup = key === 'draft' ? 'contract' : 'paperwork';
+              return taskMenu.closeThen(() => onOpenTemplates?.(group));
+            }
+            setTasks(false);
+            onModeChange?.(key === 'memo' ? { kind: 'memo' } : key === 'review' ? { kind: 'review' } : ASK_MODE);
+          };
+          return (
+            <Pressable
+              key={key}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: chosen }}
+              accessibilityLabel={`${cases(`${key}.label`)}, ${cases(`${key}.hint`)}`}
+              onPress={choose}
+              style={({ pressed }) => [
+                styles.menuItem,
+                { backgroundColor: pressed ? colors.surfaceHover : chosen ? colors.primarySoft : 'transparent' },
+              ]}
+            >
+              <View style={[styles.taskIcon, { backgroundColor: background }]}>
+                <Icon size={20} color={foreground} />
+              </View>
+              <View style={styles.grow}>
+                <AppText weight={600}>{cases(`${key}.label`)}</AppText>
+                <AppText variant="caption" tone="muted">
+                  {cases(`${key}.hint`)}
+                </AppText>
+              </View>
+              {chosen ? <Check size={18} weight="bold" color={colors.primaryText} /> : null}
+            </Pressable>
+          );
+        })}
+      </Sheet>
+
+      <Sheet
+        open={menu}
+        onClose={() => setMenu(false)}
+        onDismiss={attachMenu.onDismiss}
+        title={mobile('attach.title')}
+      >
         {menuItems.map(({ key, label, Icon, run }) => (
           <Pressable
             key={key}
             accessibilityRole="button"
             accessibilityLabel={label}
-            onPress={() => void run()}
+            onPress={() => attachMenu.closeThen(() => void run())}
             style={({ pressed }) => [
               styles.menuItem,
               { backgroundColor: pressed ? colors.surfaceHover : 'transparent' },
@@ -464,16 +505,19 @@ const styles = StyleSheet.create({
   uploading: { paddingHorizontal: 8 },
   bar: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   iconBtn: { width: size.control, height: size.control, alignItems: 'center', justifyContent: 'center' },
-  pills: { gap: 6, alignItems: 'center', paddingHorizontal: 2 },
-  pill: {
+  task: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    alignSelf: 'flex-start',
+    maxWidth: '100%',
+    gap: 6,
     borderWidth: 1,
     borderRadius: radius.full,
-    paddingHorizontal: 10,
+    paddingHorizontal: 12,
     minHeight: 32,
   },
+  taskLabel: { flexShrink: 1 },
+  taskIcon: { width: 40, height: 40, borderRadius: radius.full, alignItems: 'center', justifyContent: 'center' },
   send: {
     width: size.control,
     height: size.control,

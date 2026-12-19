@@ -173,7 +173,7 @@ export function ChatView({
         draftBusy={draftBusy}
         mode={mode}
         onModeChange={setMode}
-        onOpenTemplates={() => setPicker({ open: true, group: null })}
+        onOpenTemplates={(group) => setPicker({ open: true, group })}
         onAttach={(files) => void store.getState().attach(files)}
         onDetach={(fileId) => store.getState().detach(fileId)}
         onNewConversation={onNewChat}
