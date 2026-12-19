@@ -191,7 +191,8 @@
       "phonePlaceholder": "01012345678",
       "phoneHint": "An Egyptian mobile number. We will text a confirmation code to it.",
       "passwordConfirm": "Confirm password",
-      "emailOlder": "Email address"
+      "emailOlder": "Email address",
+      "emailHint": "We will email you a code to confirm it."
     },
     "signIn": {
       "title": "Sign in",
@@ -205,7 +206,8 @@
       "notVerified": "Haven't verified your account yet?",
       "enterCode": "Enter your verification code",
       "forgot": "Forgot your password?",
-      "resetNotice": "Your password was changed. Sign in with the new one."
+      "resetNotice": "Your password was changed. Sign in with the new one.",
+      "subtitleEmail": "Welcome back. Enter your email and password to continue to your conversations."
     },
     "signUp": {
       "title": "Create an account",
@@ -224,7 +226,11 @@
       "codeTitle": "Confirm your mobile number",
       "codeSubmit": "Confirm the number",
       "codeSubmitting": "Confirming",
-      "editPhone": "Change your details or number"
+      "editPhone": "Change your details or number",
+      "subtitleEmail": "Two minutes to start your first legal conversation. We will confirm your email with a code.",
+      "codeTitleEmail": "Confirm your email",
+      "codeSubmitEmail": "Confirm the email",
+      "editEmail": "Change your details or email"
     },
     "verify": {
       "title": "Enter your verification code",
@@ -256,7 +262,7 @@
       "forbidden": "This request cannot be completed for your account.",
       "account_inactive": "This account is inactive. Contact support to have it reactivated.",
       "account_locked": "This account is locked for now. Try again in {minutes} minutes.",
-      "identifier_required": "Enter your mobile number.",
+      "identifier_required": "Enter your email or mobile number.",
       "invalid_phone": "Enter a valid Egyptian mobile number, such as 01012345678.",
       "first_name_required": "Enter your first name.",
       "last_name_required": "Enter your last name.",
@@ -272,7 +278,8 @@
       "subtitle": "Enter your mobile number and we will text it a code to set a new password.",
       "submit": "Send the code",
       "submitting": "Sending",
-      "back": "Back to sign in"
+      "back": "Back to sign in",
+      "subtitleEmail": "Enter your email and we will send it a code to set a new password."
     },
     "reset": {
       "title": "Set a new password",
@@ -291,13 +298,18 @@
       "phoneHint": "The mobile number you signed up with, such as 01012345678.",
       "emailHint": "For accounts created with an email before sign-in moved to mobile numbers.",
       "useEmail": "Created your account with an email? Use it instead",
-      "usePhone": "Use your mobile number instead"
+      "usePhone": "Use your mobile number instead",
+      "emailHintMain": "The email address you signed up with.",
+      "phoneHintOlder": "For accounts created with a mobile number, such as 01012345678.",
+      "useEmailMain": "Use your email instead",
+      "usePhoneOlder": "Signed up with a mobile number? Use it instead"
     },
     "code": {
       "sentTo": "We texted a six-digit code to {phone}.",
       "resend": "Send a new code",
       "resendIn": "Send a new code in {time}",
-      "resent": "We sent a new code."
+      "resent": "We sent a new code.",
+      "sentToEmail": "We emailed a six-digit code to {email}. Check your spam folder if it is not in your inbox."
     },
     "addPhone": {
       "title": "Add your mobile number",

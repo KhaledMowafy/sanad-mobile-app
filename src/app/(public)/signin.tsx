@@ -14,6 +14,7 @@ import { getContainer } from '@/infrastructure/di/container';
 import { failureOf, type FormFailure } from '@/presentation/auth/failure';
 import { editableIdentifier } from '@/presentation/auth/identifier';
 import { useAuth } from '@/stores/auth-store';
+import { useSignupMethod } from '@/stores/signup-method-store';
 
 export default function SignIn() {
   const t = useT('auth.signIn');
@@ -22,6 +23,7 @@ export default function SignIn() {
   const router = useRouter();
   const params = useLocalSearchParams<{ verified?: string; reset?: string; identifier?: string }>();
   const setUser = useAuth((s) => s.setUser);
+  const { method } = useSignupMethod();
 
   const [identifier, setIdentifier] = useState(() => editableIdentifier(params.identifier));
   const [password, setPassword] = useState('');
@@ -57,7 +59,7 @@ export default function SignIn() {
   };
 
   return (
-    <AuthFrame title={t('title')} subtitle={t('subtitle')}>
+    <AuthFrame title={t('title')} subtitle={method === 'email' ? t('subtitleEmail') : t('subtitle')}>
       {params.verified ? <Banner tone="success">{t('verifiedNotice')}</Banner> : null}
       {params.reset ? <Banner tone="success">{t('resetNotice')}</Banner> : null}
       {failure?.formError ? (

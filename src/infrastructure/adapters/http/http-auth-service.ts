@@ -1,13 +1,26 @@
 import type { AppError } from '@/application/errors';
-import type { AuthService, SessionStore, SignUpData } from '@/application/ports/auth';
+import type {
+  AuthService,
+  SessionStore,
+  SignUpData,
+  SignupMethod,
+} from '@/application/ports/auth';
 import { err, ok, type Result } from '@/application/result';
 import type { User } from '@/domain/entities/user';
 import type { EgyptianPhoneNumber } from '@/domain/value-objects/egyptian-phone-number';
 import type { Email } from '@/domain/value-objects/email';
 import type { Password } from '@/domain/value-objects/password';
-import type { SignInIdentifier } from '@/domain/value-objects/sign-in-identifier';
+import {
+  identifierValue,
+  type SignInIdentifier,
+} from '@/domain/value-objects/sign-in-identifier';
 import type { ApiClient } from '@/infrastructure/http/api-client';
-import { anySchema, apiUserSchema, loginDataSchema } from '@/infrastructure/http/api-schemas';
+import {
+  anySchema,
+  apiUserSchema,
+  authOptionsSchema,
+  loginDataSchema,
+} from '@/infrastructure/http/api-schemas';
 import { toUser } from './mappers';
 
 /** Backend field names to the names the forms use. */
@@ -44,6 +57,13 @@ export function phoneReasonCode(message: string): string {
   return 'invalid';
 }
 
+/** "A user with this email address already exists." versus "Enter a valid email address." */
+export function emailReasonCode(message: string): string {
+  if (/already exists|already (registered|in use|taken)/i.test(message)) return 'email_registered';
+  if (/valid|blank|required/i.test(message)) return 'invalid_email';
+  return 'invalid';
+}
+
 /** The fields that mean a password mismatch, whichever form sent them. */
 const isConfirmField = (field: string) => field === 'passwordConfirm';
 
@@ -62,7 +82,9 @@ export function remapPasswordFormErrors(error: AppError): AppError {
         ? messages.map(passwordReasonCode)
         : field === 'phone'
           ? messages.map(phoneReasonCode)
-          : isConfirmField(field)
+          : field === 'email'
+            ? messages.map(emailReasonCode)
+            : isConfirmField(field)
             ? ['password_mismatch']
             : ['invalid'];
     details[field] = [...new Set([...(details[field] ?? []), ...codes])];
@@ -71,6 +93,8 @@ export function remapPasswordFormErrors(error: AppError): AppError {
   if (firstPasswordCode) fields.password = firstPasswordCode;
   const phoneCode = details.phone?.find((code) => code !== 'invalid');
   if (phoneCode) fields.phone = phoneCode;
+  const emailCode = details.email?.find((code) => code !== 'invalid');
+  if (emailCode) fields.email = emailCode;
   if (details.passwordConfirm) fields.passwordConfirm = 'password_mismatch';
 
   return {
@@ -88,6 +112,15 @@ function phoneConflict(error: AppError): AppError {
   const mapped = remapPasswordFormErrors(error);
   if (mapped.kind === 'validation' && mapped.fields.phone === 'phone_registered') {
     return { kind: 'conflict', code: 'phone_registered' };
+  }
+  return mapped;
+}
+
+/** As phoneConflict, for sign-up by email: a taken address links to signing in. */
+function contactConflict(error: AppError): AppError {
+  const mapped = phoneConflict(error);
+  if (mapped.kind === 'validation' && mapped.fields.email === 'email_registered') {
+    return { kind: 'conflict', code: 'email_registered' };
   }
   return mapped;
 }
@@ -134,26 +167,41 @@ export class HttpAuthService implements AuthService {
     );
   }
 
-  async signUp(data: SignUpData): Promise<Result<{ readonly phone: string }, AppError>> {
-    // Account kind and bar number are not stored by the backend yet, so they are not sent. No
-    // email either: the number is the account.
+  async signupMethod(): Promise<Result<SignupMethod, AppError>> {
+    const options = await this.client.request({
+      path: '/auth/options',
+      schema: authOptionsSchema,
+      auth: false,
+    });
+    if (options.ok) return ok(options.value.phone_signup ? 'phone' : 'email');
+    // A backend from before the switch has no such route, and signs up by phone only.
+    if (options.error.kind === 'not_found') return ok('phone');
+    return options;
+  }
+
+  async signUp(data: SignUpData): Promise<Result<{ readonly contact: string }, AppError>> {
+    // Account kind and bar number are not stored by the backend yet, so they are not sent. One
+    // of the number or the email, whichever the backend signs up by: it refuses the other.
     const registered = await this.client.request({
       method: 'POST',
       path: '/auth/register',
       body: {
         first_name: data.firstName,
         last_name: data.lastName,
-        phone: data.phone.e164,
+        ...identifierBody(data.contact),
         password: data.password.value,
         password2: data.password.value,
       },
       schema: apiUserSchema,
       auth: false,
     });
-    if (!registered.ok) return err(phoneConflict(registered.error));
+    if (!registered.ok) return err(contactConflict(registered.error));
 
-    // The account cannot sign in until the texted code is verified, so no session is started.
-    return ok({ phone: registered.value.phone?.trim() || data.phone.e164 });
+    // The account cannot sign in until its code is verified, so no session is started.
+    const sent = identifierValue(data.contact);
+    const stored =
+      data.contact.kind === 'phone' ? registered.value.phone : registered.value.email;
+    return ok({ contact: stored?.trim() || sent });
   }
 
   async verifyPhone(phone: EgyptianPhoneNumber, code: string): Promise<Result<void, AppError>> {

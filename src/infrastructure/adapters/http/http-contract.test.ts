@@ -7,7 +7,12 @@ import { Password } from '@/domain/value-objects/password';
 import type { SignInIdentifier } from '@/domain/value-objects/sign-in-identifier';
 import { ApiClient } from '@/infrastructure/http/api-client';
 import { envelope, fakeFetch, json } from '@/test-support/http';
-import { HttpAuthService, passwordReasonCode, phoneReasonCode } from './http-auth-service';
+import {
+  emailReasonCode,
+  HttpAuthService,
+  passwordReasonCode,
+  phoneReasonCode,
+} from './http-auth-service';
 import { HttpConversationRepository } from './http-conversation-repository';
 import { HttpLegalTextRepository } from './http-pending-adapters';
 import { parseCitations, toArticleStatus, toMessage } from './mappers';
@@ -215,7 +220,7 @@ describe('registration and verification', () => {
   const data = (): SignUpData => ({
     firstName: 'منى',
     lastName: 'محمد الشربيني',
-    phone: EgyptianPhoneNumber.create('01012345678'),
+    contact: { kind: 'phone', phone: EgyptianPhoneNumber.create('01012345678') },
     password: Password.create('Sanadak2026!'),
     accountKind: null,
     barRegistrationNumber: null,
@@ -225,7 +230,7 @@ describe('registration and verification', () => {
     const session = new MemorySession();
     const { fetch, calls } = fakeFetch([json(201, envelope(registeredUser))]);
     const result = await new HttpAuthService(client(fetch, session), session).signUp(data());
-    expect(result).toEqual({ ok: true, value: { phone: '+201012345678' } });
+    expect(result).toEqual({ ok: true, value: { contact: '+201012345678' } });
     expect(calls).toHaveLength(1);
     expect(calls[0]?.url.pathname).toBe('/api/auth/register');
     expect(calls[0]?.headers.Authorization).toBeUndefined();
@@ -261,7 +266,7 @@ describe('registration and verification', () => {
       json(201, envelope({ ...registeredUser, phone: '+201112345678' })),
     ]);
     const result = await new HttpAuthService(client(fetch, session), session).signUp(data());
-    expect(result).toEqual({ ok: true, value: { phone: '+201112345678' } });
+    expect(result).toEqual({ ok: true, value: { contact: '+201112345678' } });
   });
 
   it('turns "a user with this phone number already exists" into a conflict', async () => {
@@ -283,6 +288,69 @@ describe('registration and verification', () => {
       ok: false,
       error: { kind: 'validation', fields: { phone: 'invalid_phone' } },
     });
+  });
+
+  it('registers by email with the address and no phone, while sign-up is by email', async () => {
+    const session = new MemorySession();
+    const { fetch, calls } = fakeFetch([
+      json(201, envelope({ ...registeredUser, phone: null, email: 'mona@example.com' })),
+    ]);
+    const result = await new HttpAuthService(client(fetch, session), session).signUp({
+      ...data(),
+      contact: { kind: 'email', email: Email.create('Mona@Example.com') },
+    });
+    expect(result).toEqual({ ok: true, value: { contact: 'mona@example.com' } });
+    expect(calls[0]?.body).toEqual({
+      first_name: 'منى',
+      last_name: 'محمد الشربيني',
+      email: 'mona@example.com',
+      password: 'Sanadak2026!',
+      password2: 'Sanadak2026!',
+    });
+    expect(session.session).toBeNull();
+  });
+
+  it('turns "a user with this email address already exists" into a conflict', async () => {
+    const session = new MemorySession();
+    const { fetch } = fakeFetch([
+      fieldError({ email: ['A user with this email address already exists.'] }),
+    ]);
+    const result = await new HttpAuthService(client(fetch, session), session).signUp({
+      ...data(),
+      contact: { kind: 'email', email: Email.create('mona@example.com') },
+    });
+    expect(result).toEqual({ ok: false, error: { kind: 'conflict', code: 'email_registered' } });
+  });
+
+  it('reads the backend email messages', () => {
+    expect(emailReasonCode('A user with this email address already exists.')).toBe(
+      'email_registered',
+    );
+    expect(emailReasonCode('Enter a valid email address.')).toBe('invalid_email');
+    expect(emailReasonCode('Something else.')).toBe('invalid');
+  });
+
+  it('asks the backend how it signs people up', async () => {
+    const session = new MemorySession();
+    const ask = async (response: Response) => {
+      const { fetch, calls } = fakeFetch([response]);
+      const result = await new HttpAuthService(client(fetch, session), session).signupMethod();
+      expect(calls[0]?.url.pathname).toBe('/api/auth/options');
+      expect(calls[0]?.headers.Authorization).toBeUndefined();
+      return result;
+    };
+    expect(await ask(json(200, envelope({ phone_signup: false })))).toEqual({
+      ok: true,
+      value: 'email',
+    });
+    expect(await ask(json(200, envelope({ phone_signup: true })))).toEqual({
+      ok: true,
+      value: 'phone',
+    });
+    // A backend from before the switch has no such route and signs up by phone only.
+    expect(
+      await ask(json(404, { status_code: 404, status: 0, message: 'Not found.', data: null })),
+    ).toEqual({ ok: true, value: 'phone' });
   });
 
   it('maps the backend password reasons to codes', async () => {

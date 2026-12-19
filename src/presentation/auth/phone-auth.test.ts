@@ -125,14 +125,14 @@ describe('sign-up between the form and the code', () => {
   const form = {
     firstName: ' منى ',
     lastName: 'الشربيني',
-    phone: '010 1234 5678',
+    contact: '010 1234 5678',
     password: 'Sanadak2026!',
   };
   const registered = pendingRegistration(form, '+201012345678');
 
   it('remembers the account it registered, with cleaned names', () => {
     expect(registered).toEqual({
-      phone: '+201012345678',
+      contact: '+201012345678',
       password: 'Sanadak2026!',
       firstName: 'منى',
       lastName: 'الشربيني',
@@ -141,15 +141,34 @@ describe('sign-up between the form and the code', () => {
 
   it('opens the code again for the same details, however the number is spelled', () => {
     expect(isSameRegistration(registered, form)).toBe(true);
-    expect(isSameRegistration(registered, { ...form, phone: '+201012345678' })).toBe(true);
+    expect(isSameRegistration(registered, { ...form, contact: '+201012345678' })).toBe(true);
   });
 
   it('registers again when anything changed, or nothing was registered', () => {
     expect(isSameRegistration(null, form)).toBe(false);
-    expect(isSameRegistration(registered, { ...form, phone: '01112345678' })).toBe(false);
+    expect(isSameRegistration(registered, { ...form, contact: '01112345678' })).toBe(false);
     expect(isSameRegistration(registered, { ...form, password: 'Other2026!' })).toBe(false);
     expect(isSameRegistration(registered, { ...form, lastName: 'محمد' })).toBe(false);
-    expect(isSameRegistration(registered, { ...form, phone: 'nonsense' })).toBe(false);
+    expect(isSameRegistration(registered, { ...form, contact: 'nonsense' })).toBe(false);
+  });
+});
+
+describe('sign-up by email between the form and the code', () => {
+  const form = {
+    firstName: 'منى',
+    lastName: 'الشربيني',
+    contact: ' Mona@Example.com ',
+    password: 'Sanadak2026!',
+  };
+  const registered = pendingRegistration(form, 'mona@example.com');
+
+  it('opens the code again for the same address, however it is cased', () => {
+    expect(isSameRegistration(registered, form)).toBe(true);
+    expect(isSameRegistration(registered, { ...form, contact: 'MONA@example.com' })).toBe(true);
+  });
+
+  it('registers again for another address', () => {
+    expect(isSameRegistration(registered, { ...form, contact: 'other@example.com' })).toBe(false);
   });
 });
 

@@ -7,6 +7,7 @@ import { Screen } from '@/components/ui/screen';
 import { AppText } from '@/components/ui/text';
 import { useT } from '@/i18n/use-t';
 import { useAuth } from '@/stores/auth-store';
+import { useSignupMethod } from '@/stores/signup-method-store';
 
 /**
  * The welcome page: what the product is, and a question field to start with. Nothing else: the
@@ -17,6 +18,8 @@ export default function Welcome() {
   const mobile = useT('mobile');
   const status = useAuth((s) => s.status);
   const bootstrap = useAuth((s) => s.bootstrap);
+  // Asked here, so sign-up and sign-in open on the right field instead of waiting for it.
+  useSignupMethod();
 
   return (
     <Screen edges={['top']}>

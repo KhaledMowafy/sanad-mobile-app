@@ -1,5 +1,5 @@
 import type { AppError } from '@/application/errors';
-import type { AuthService, SignUpData } from '@/application/ports/auth';
+import type { AuthService, SignUpData, SignupMethod } from '@/application/ports/auth';
 import type { ChatEvent, ChatGateway, StreamAnswerRequest } from '@/application/ports/chat-gateway';
 import type { Clock, IdGenerator } from '@/application/ports/platform';
 import type { ConversationRepository, LegalTextRepository } from '@/application/ports/repositories';
@@ -140,7 +140,8 @@ export class FakeAuthService implements AuthService {
   confirmPhoneCalls: string[] = [];
   signedOut = 0;
   deleted = 0;
-  signUpResult: Result<{ readonly phone: string }, AppError> | null = null;
+  signUpResult: Result<{ readonly contact: string }, AppError> | null = null;
+  method: Result<SignupMethod, AppError> = ok('phone');
   verifyResult: Result<void, AppError> = ok(undefined);
   addPhoneResult: Result<void, AppError> = ok(undefined);
   confirmPhoneResult: Result<User, AppError> | null = null;
@@ -155,9 +156,13 @@ export class FakeAuthService implements AuthService {
     return Promise.resolve(this.result);
   }
 
-  signUp(data: SignUpData): Promise<Result<{ readonly phone: string }, AppError>> {
+  signupMethod(): Promise<Result<SignupMethod, AppError>> {
+    return Promise.resolve(this.method);
+  }
+
+  signUp(data: SignUpData): Promise<Result<{ readonly contact: string }, AppError>> {
     this.signUpCalls.push(data);
-    return Promise.resolve(this.signUpResult ?? ok({ phone: data.phone.e164 }));
+    return Promise.resolve(this.signUpResult ?? ok({ contact: idValue(data.contact) }));
   }
 
   verifyPhone(phone: EgyptianPhoneNumber, code: string): Promise<Result<void, AppError>> {

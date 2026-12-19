@@ -16,6 +16,7 @@ import {
   ConfirmPhone,
   ConfirmSignUp,
   GetCurrentUser,
+  GetSignupMethod,
   RequestPasswordReset,
   ResendVerification,
   ResetPassword,
@@ -317,7 +318,8 @@ describe('sign-up use cases', () => {
   const validSignUp: SignUpInput = {
     firstName: '  منى ',
     lastName: ' محمد   الشربيني ',
-    phone: '010 1234 5678',
+    method: 'phone',
+    contact: '010 1234 5678',
     password: 'Sanadak2026!',
     passwordConfirm: 'Sanadak2026!',
     acceptedTerms: true,
@@ -326,11 +328,12 @@ describe('sign-up use cases', () => {
   it('registers by phone with cleaned names and returns the number the code went to', async () => {
     const auth = new FakeAuthService(ok(user()));
     const result = await new SignUp(auth).execute(validSignUp);
-    expect(result).toEqual({ ok: true, value: { phone: '+201012345678' } });
+    expect(result).toEqual({ ok: true, value: { contact: '+201012345678' } });
     const call = auth.signUpCalls[0];
     expect(call?.firstName).toBe('منى');
     expect(call?.lastName).toBe('محمد الشربيني');
-    expect(call?.phone.e164).toBe('+201012345678');
+    expect(call?.contact).toMatchObject({ kind: 'phone' });
+    expect(call?.contact.kind === 'phone' && call.contact.phone.e164).toBe('+201012345678');
     expect(call?.password.value).toBe('Sanadak2026!');
     expect(call).toMatchObject({ accountKind: null, barRegistrationNumber: null });
     // Phone only: there is no email in what is sent.
@@ -339,9 +342,9 @@ describe('sign-up use cases', () => {
 
   it('returns the number as the backend stored it', async () => {
     const auth = new FakeAuthService(ok(user()));
-    auth.signUpResult = ok({ phone: '+201112345678' });
-    const result = await new SignUp(auth).execute({ ...validSignUp, phone: '01112345678' });
-    expect(result).toEqual({ ok: true, value: { phone: '+201112345678' } });
+    auth.signUpResult = ok({ contact: '+201112345678' });
+    const result = await new SignUp(auth).execute({ ...validSignUp, contact: '01112345678' });
+    expect(result).toEqual({ ok: true, value: { contact: '+201112345678' } });
   });
 
   it('still validates and passes the optional fields when they are given', async () => {
@@ -368,7 +371,8 @@ describe('sign-up use cases', () => {
       firstName: '  ',
       lastName: '',
       accountKind: 'individual',
-      phone: '123',
+      method: 'phone',
+      contact: '123',
       barRegistrationNumber: 'abc',
       password: 'short',
       passwordConfirm: 'short',
@@ -395,7 +399,7 @@ describe('sign-up use cases', () => {
     const auth = new FakeAuthService(ok(user()));
     const result = await new SignUp(auth).execute({
       ...validSignUp,
-      phone: '',
+      contact: '',
       passwordConfirm: 'Sanadak2026?',
     });
     expect(result).toEqual({
@@ -406,6 +410,35 @@ describe('sign-up use cases', () => {
       },
     });
     expect(auth.signUpCalls).toHaveLength(0);
+  });
+
+  it('registers by email when the backend signs up by email, and returns the address', async () => {
+    const auth = new FakeAuthService(ok(user()));
+    const result = await new SignUp(auth).execute({
+      ...validSignUp,
+      method: 'email',
+      contact: ' Mona@Example.com ',
+    });
+    expect(result).toEqual({ ok: true, value: { contact: 'mona@example.com' } });
+    expect(auth.signUpCalls[0]?.contact).toMatchObject({ kind: 'email' });
+  });
+
+  it('reports a bad email on the email field, and a number is not an email', async () => {
+    const auth = new FakeAuthService(ok(user()));
+    for (const contact of ['', 'mona@', '01012345678']) {
+      const result = await new SignUp(auth).execute({ ...validSignUp, method: 'email', contact });
+      expect(result).toEqual({
+        ok: false,
+        error: { kind: 'validation', fields: { email: 'invalid_email' } },
+      });
+    }
+    expect(auth.signUpCalls).toHaveLength(0);
+  });
+
+  it('asks the backend how it signs people up', async () => {
+    const auth = new FakeAuthService(ok(user()));
+    auth.method = ok('email');
+    expect(await new GetSignupMethod(auth).execute()).toEqual({ ok: true, value: 'email' });
   });
 
   it('surfaces an already-registered number from the backend', async () => {
@@ -434,7 +467,7 @@ describe('sign-up use cases', () => {
   it('confirms the number, then signs in with it and the password just chosen', async () => {
     const auth = new FakeAuthService(ok(user()));
     const result = await new ConfirmSignUp(auth).execute({
-      phone: '+201012345678',
+      contact: '+201012345678',
       code: ' ١٢٣ ٤٥٦ ',
       password: 'Sanadak2026!',
     });
@@ -445,11 +478,26 @@ describe('sign-up use cases', () => {
     expect(result).toMatchObject({ ok: true, value: { signedIn: true, user: { id: 'u1' } } });
   });
 
+  it('confirms an email by its emailed code, then signs in with the email', async () => {
+    const auth = new FakeAuthService(ok(user()));
+    const result = await new ConfirmSignUp(auth).execute({
+      contact: 'mona@example.com',
+      code: '654321',
+      password: 'Sanadak2026!',
+    });
+    expect(auth.verifyEmailCalls).toEqual([{ email: 'mona@example.com', code: '654321' }]);
+    expect(auth.verifyPhoneCalls).toHaveLength(0);
+    expect(auth.signInCalls).toEqual([
+      { identifier: 'mona@example.com', kind: 'email', password: 'Sanadak2026!' },
+    ]);
+    expect(result).toMatchObject({ ok: true, value: { signedIn: true } });
+  });
+
   it('does not sign in when the code is refused', async () => {
     const auth = new FakeAuthService(ok(user()));
     auth.verifyResult = err({ kind: 'validation', fields: { code: 'code_rejected' } });
     const result = await new ConfirmSignUp(auth).execute({
-      phone: '+201012345678',
+      contact: '+201012345678',
       code: '000000',
       password: 'Sanadak2026!',
     });
@@ -463,7 +511,7 @@ describe('sign-up use cases', () => {
   it('reports a confirmed account whose automatic sign-in failed, so the screen can hand over', async () => {
     const auth = new FakeAuthService(err({ kind: 'rate_limited' }));
     const result = await new ConfirmSignUp(auth).execute({
-      phone: '+201012345678',
+      contact: '+201012345678',
       code: '123456',
       password: 'Sanadak2026!',
     });
@@ -477,7 +525,7 @@ describe('sign-up use cases', () => {
     const auth = new FakeAuthService(ok(user()));
     for (const code of ['', '12345', '1234567', 'abcdef']) {
       const result = await new ConfirmSignUp(auth).execute({
-        phone: '01012345678',
+        contact: '01012345678',
         code,
         password: 'x',
       });

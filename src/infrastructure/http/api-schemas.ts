@@ -12,6 +12,11 @@ export const loginDataSchema = z.looseObject({
   phone_required: z.boolean().nullish(),
 });
 
+/** `/auth/options`: whether sign-up is by phone (true) or by email (false). */
+export const authOptionsSchema = z.looseObject({
+  phone_signup: z.boolean(),
+});
+
 /** Refresh may rotate the refresh token or leave it unchanged. */
 export const refreshDataSchema = z.looseObject({
   access: z.string().min(1),

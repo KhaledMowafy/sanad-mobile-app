@@ -12,11 +12,12 @@ import { getContainer } from '@/infrastructure/di/container';
 import { resendAt } from '@/presentation/auth/countdown';
 import { failureOf, type FormFailure } from '@/presentation/auth/failure';
 import { editableIdentifier } from '@/presentation/auth/identifier';
+import { useSignupMethod } from '@/stores/signup-method-store';
 
 /**
  * Finishes a sign-up that was left before its code: found again at sign-in, which the backend
- * refuses until the number is confirmed. The code is texted to the number (or, for an account
- * registered by email before phones, emailed). The password is not known here, so the account
+ * refuses until the account is confirmed. The code is texted to the number, or emailed to the
+ * address, whichever the account signed up with. The password is not known here, so the account
  * signs in by hand afterwards.
  */
 export default function VerifyAccount() {
@@ -25,6 +26,7 @@ export default function VerifyAccount() {
   const fields = useT('auth.fields');
   const router = useRouter();
   const params = useLocalSearchParams<{ identifier?: string }>();
+  const { method } = useSignupMethod();
 
   const [identifier, setIdentifier] = useState(() => editableIdentifier(params.identifier));
   const [code, setCode] = useState('');
@@ -63,7 +65,11 @@ export default function VerifyAccount() {
   return (
     <AuthFrame
       title={t('title')}
-      subtitle={looksLikeEmail(identifier) ? t('subtitleEmail') : t('subtitle')}
+      subtitle={
+        (identifier.trim() ? looksLikeEmail(identifier) : method === 'email')
+          ? t('subtitleEmail')
+          : t('subtitle')
+      }
     >
       {resent ? <Banner tone="success">{t('resent')}</Banner> : null}
       {failure?.formError ? (

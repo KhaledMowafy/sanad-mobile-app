@@ -1,6 +1,7 @@
 import type { AccountKind } from '@/domain/entities/user';
 import { BarRegistrationNumber } from '@/domain/value-objects/bar-registration-number';
 import { EgyptianPhoneNumber } from '@/domain/value-objects/egyptian-phone-number';
+import { Email } from '@/domain/value-objects/email';
 import { Password } from '@/domain/value-objects/password';
 import {
   identifierValue,
@@ -11,7 +12,7 @@ import { VerificationCode } from '@/domain/value-objects/verification-code';
 import { FieldValidator, type AppError } from '../errors';
 import type { UserDto } from '../dto/dto';
 import { toUserDto } from '../dto/mappers';
-import type { AuthService } from '../ports/auth';
+import type { AuthService, SignupMethod } from '../ports/auth';
 import { err, ok, type Result } from '../result';
 
 /** A name as the backend will keep it: runs of spaces collapsed, ends trimmed. */
@@ -36,10 +37,22 @@ export class SignIn {
   }
 }
 
+/** Asks the backend whether sign-up is by phone or by email. */
+export class GetSignupMethod {
+  constructor(private readonly auth: AuthService) {}
+
+  execute(): Promise<Result<SignupMethod, AppError>> {
+    return this.auth.signupMethod();
+  }
+}
+
 export interface SignUpInput {
   readonly firstName: string;
   readonly lastName: string;
-  readonly phone: string;
+  /** Which `contact` is: the backend's answer from GetSignupMethod. */
+  readonly method: SignupMethod;
+  /** A mobile number or an email, by `method`; reported on the field of that name. */
+  readonly contact: string;
   readonly password: string;
   readonly passwordConfirm: string;
   readonly acceptedTerms: boolean;
@@ -49,8 +62,11 @@ export interface SignUpInput {
 }
 
 export interface RegistrationDto {
-  /** The number the code was texted to, as the backend stored it (+201XXXXXXXXX). */
-  readonly phone: string;
+  /**
+   * Where the code went, as the backend stored it: +201XXXXXXXXX, or the lowercased address.
+   * ConfirmSignUp takes it back.
+   */
+  readonly contact: string;
 }
 
 export class SignUp {
@@ -64,7 +80,16 @@ export class SignUp {
     const lastName = cleanName(input.lastName);
     if (lastName.length === 0) validator.fail('lastName', 'last_name_required');
 
-    const phone = validator.run('phone', () => EgyptianPhoneNumber.create(input.phone));
+    const contact: SignInIdentifier | undefined =
+      input.method === 'phone'
+        ? validator.run('phone', () => ({
+            kind: 'phone' as const,
+            phone: EgyptianPhoneNumber.create(input.contact),
+          }))
+        : validator.run('email', () => ({
+            kind: 'email' as const,
+            email: Email.create(input.contact),
+          }));
     const password = validator.run('password', () => Password.create(input.password));
     if (password && input.passwordConfirm !== input.password) {
       validator.fail('passwordConfirm', 'password_mismatch');
@@ -78,17 +103,17 @@ export class SignUp {
           null);
 
     if (!input.acceptedTerms) validator.fail('acceptedTerms', 'terms_required');
-    if (validator.hasErrors || !phone || !password) return err(validator.toError());
+    if (validator.hasErrors || !contact || !password) return err(validator.toError());
 
     const result = await this.auth.signUp({
       firstName,
       lastName,
-      phone,
+      contact,
       password,
       accountKind: input.accountKind ?? null,
       barRegistrationNumber: bar,
     });
-    return result.ok ? ok({ phone: result.value.phone }) : result;
+    return result.ok ? ok({ contact: result.value.contact }) : result;
   }
 }
 
@@ -102,26 +127,31 @@ export type SignUpConfirmationDto =
   | { readonly signedIn: false; readonly reason: AppError };
 
 /**
- * The last step of sign-up: the texted code confirms the number, then the account signs in with
- * the number and the password just chosen. The password is held by the caller only for this.
+ * The last step of sign-up: the code confirms the number or the email it was sent to, then the
+ * account signs in with it and the password just chosen. The password is held by the caller
+ * only for this.
  */
 export class ConfirmSignUp {
   constructor(private readonly auth: AuthService) {}
 
   async execute(input: {
-    phone: string;
+    /** RegistrationDto.contact: the number or the address the code went to. */
+    contact: string;
     code: string;
     password: string;
   }): Promise<Result<SignUpConfirmationDto, AppError>> {
     const validator = new FieldValidator();
-    const phone = validator.run('phone', () => EgyptianPhoneNumber.create(input.phone));
+    const contact = validator.run('identifier', () => parseSignInIdentifier(input.contact));
     const code = validator.run('code', () => VerificationCode.create(input.code));
-    if (!phone || !code) return err(validator.toError());
+    if (!contact || !code) return err(validator.toError());
 
-    const verified = await this.auth.verifyPhone(phone, code.value);
+    const verified =
+      contact.kind === 'phone'
+        ? await this.auth.verifyPhone(contact.phone, code.value)
+        : await this.auth.verifyEmail(contact.email, code.value);
     if (!verified.ok) return verified;
 
-    const signedIn = await this.auth.signIn({ kind: 'phone', phone }, input.password);
+    const signedIn = await this.auth.signIn(contact, input.password);
     return ok(
       signedIn.ok
         ? { signedIn: true, user: toUserDto(signedIn.value) }

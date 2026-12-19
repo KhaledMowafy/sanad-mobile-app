@@ -18,6 +18,7 @@ import {
   SignIn,
   SignOut,
   DeleteAccount,
+  GetSignupMethod,
   SignUp,
   VerifyAccount,
 } from '@/application/use-cases/auth';
@@ -115,6 +116,7 @@ function build() {
     session,
     useCases: {
       signIn: new SignIn(auth),
+      getSignupMethod: new GetSignupMethod(auth),
       signUp: new SignUp(auth),
       confirmSignUp: new ConfirmSignUp(auth),
       verifyAccount: new VerifyAccount(auth),
