@@ -1,4 +1,5 @@
 import type { SessionStore } from '@/application/ports/auth';
+import type { ErrorReporter } from '@/application/ports/error-reporter';
 import type { Clock, IdGenerator } from '@/application/ports/platform';
 import { GetArticle, SubmitFeedback } from '@/application/use-cases/articles-and-feedback';
 import {
@@ -58,6 +59,7 @@ import { HttpProfileGateway } from '../adapters/http/http-profile-gateway';
 import { HttpTemplateGateway } from '../adapters/http/http-template-gateway';
 import { API_URL, REQUEST_TIMEOUT_MS, STREAM_TIMEOUT_MS } from '../config';
 import { ApiClient } from '../http/api-client';
+import { CrashlyticsErrorReporter } from '../monitoring/crashlytics-error-reporter';
 import { SecureSessionStore } from '../session/secure-session-store';
 import { SessionTokens } from '../session/token-provider';
 
@@ -88,6 +90,9 @@ const ids: IdGenerator = {
   }),
 };
 
+/** Reports unexpected failures. Used by the root error boundary and the API client. */
+export const errorReporter: ErrorReporter = new CrashlyticsErrorReporter();
+
 function build() {
   const session: SessionStore = new SecureSessionStore();
   const tokens = new SessionTokens(session, API_URL, REQUEST_TIMEOUT_MS, () =>
@@ -99,6 +104,8 @@ function build() {
     streamTimeoutMs: STREAM_TIMEOUT_MS,
     tokens,
     onPhoneRequired: () => phoneRequiredListeners.forEach((listener) => listener()),
+    onServerError: (method, path, status) =>
+      errorReporter.recordError(new Error(`API ${status}: ${method} ${path}`), 'api-server-error'),
   });
 
   const auth = new HttpAuthService(client, session);

@@ -11,11 +11,16 @@ import {
   IBMPlexSans_700Bold,
 } from '@expo-google-fonts/ibm-plex-sans';
 import { useFonts } from 'expo-font';
-import { Stack } from 'expo-router';
+import { Stack, type ErrorBoundaryProps } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
+import { View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { Button } from '@/components/ui/button';
+import { AppText } from '@/components/ui/text';
+import { useT } from '@/i18n/use-t';
+import { errorReporter } from '@/infrastructure/di/container';
 import { applyDirection } from '@/presentation/direction';
 import { useAuth } from '@/stores/auth-store';
 import { usePrefs } from '@/stores/prefs-store';
@@ -39,6 +44,26 @@ function Navigator() {
         <Stack.Screen name="add-phone" options={{ gestureEnabled: false }} />
       </Stack>
     </>
+  );
+}
+
+/**
+ * What a screen shows when it throws while rendering: the failure goes to Crashlytics and the
+ * person can try the screen again. Expo Router uses this export for every route below it.
+ */
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  const t = useT('mobile');
+  useEffect(() => {
+    errorReporter.recordError(error, 'render-error');
+  }, [error]);
+  return (
+    <ThemeProvider>
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 12 }}>
+        <AppText variant="h3">{t('crashTitle')}</AppText>
+        <AppText tone="muted">{t('crashBody')}</AppText>
+        <Button label={t('retry')} onPress={() => void retry()} />
+      </View>
+    </ThemeProvider>
   );
 }
 

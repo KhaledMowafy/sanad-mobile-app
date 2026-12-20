@@ -46,6 +46,11 @@ export interface ApiClientOptions {
    * number, whatever made the request. The app then shows the screen that adds one.
    */
   readonly onPhoneRequired?: () => void;
+  /**
+   * Told when the backend answers 5xx. Only the method, path and status are passed, never the
+   * body, which can hold what the person wrote.
+   */
+  readonly onServerError?: (method: string, path: string, status: number) => void;
 }
 
 export interface RequestOptions<T> {
@@ -280,6 +285,7 @@ export class ApiClient {
     const envelope = parseEnvelope(text);
     if (!response.ok) {
       logUnexpected(req.method ?? 'POST', req.path, response.status, text);
+      if (response.status >= 500) this.options.onServerError?.(req.method ?? 'POST', req.path, response.status);
       return err(this.failure(response.status, envelope));
     }
     return err({ kind: 'unknown', message: 'Expected an event stream' });
@@ -311,6 +317,7 @@ export class ApiClient {
     if (!response.ok) {
       const text = await response.text();
       logUnexpected('GET', req.path, response.status, text);
+      if (response.status >= 500) this.options.onServerError?.('GET', req.path, response.status);
       return err(this.failure(response.status, parseEnvelope(text)));
     }
     const disposition = response.headers.get('content-disposition') ?? '';
@@ -398,6 +405,7 @@ export class ApiClient {
 
     if (!response.ok) {
       logUnexpected(req.method ?? 'GET', req.path, response.status, text);
+      if (response.status >= 500) this.options.onServerError?.(req.method ?? 'GET', req.path, response.status);
       return {
         result: err(this.failure(response.status, envelope)),
         transient: response.status >= 500,

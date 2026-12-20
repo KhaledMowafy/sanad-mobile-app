@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "84500818748",
+    "project_id": "sanadak-8c1fa",
+    "storage_bucket": "sanadak-8c1fa.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:84500818748:android:fcb2670c57df9b5c380c39",
+        "android_client_info": {
+          "package_name": "com.sanadak.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDAIEI4FSws3pjAzE6YY_lnu6lgbt5Bi8M"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
