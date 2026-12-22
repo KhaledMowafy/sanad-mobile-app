@@ -335,3 +335,46 @@ describe('an account that must add a phone number', () => {
     expect(told).toBe(0);
   });
 });
+
+describe('ApiClient client headers', () => {
+  const phone = { 'X-Client-Platform': 'ios', 'X-Client-Version': '1.0.8' };
+  const withPhone = (fetchImpl: typeof fetch) =>
+    new ApiClient({
+      baseUrl: 'http://api.test/api',
+      timeoutMs: 1000,
+      fetch: fetchImpl,
+      tokens: { accessToken: async () => 'tok', refresh: async () => null },
+      clientHeaders: phone,
+    });
+
+  it('go on every kind of request: JSON, the answer stream and a file', async () => {
+    const { fetch, calls } = fakeFetch([
+      json(200, envelope({ id: 1 })),
+      new Response('data: x\n\n', { status: 200, headers: { 'Content-Type': 'text/event-stream' } }),
+      new Response('%PDF', { status: 200, headers: { 'Content-Type': 'application/pdf' } }),
+    ]);
+    const api = withPhone(fetch);
+    await api.request({ path: '/users/me', schema });
+    await api.openStream({ path: '/conversations/1/ask', body: { text: 'x' } });
+    await api.requestBinary({ path: '/drafts/1/download' });
+    expect(calls).toHaveLength(3);
+    for (const call of calls) {
+      expect(call.headers['X-Client-Platform']).toBe('ios');
+      expect(call.headers['X-Client-Version']).toBe('1.0.8');
+      expect(call.headers.Authorization).toBe('Bearer tok');
+    }
+  });
+
+  it('go on a request made without the token too', async () => {
+    const { fetch, calls } = fakeFetch([json(200, envelope({ id: 1 }))]);
+    await withPhone(fetch).request({ path: '/environment', schema, auth: false });
+    expect(calls[0]?.headers['X-Client-Platform']).toBe('ios');
+    expect(calls[0]?.headers.Authorization).toBeUndefined();
+  });
+
+  it('are absent when none are given', async () => {
+    const { fetch, calls } = fakeFetch([json(200, envelope({ id: 1 }))]);
+    await make(fetch).request({ path: '/users/me', schema });
+    expect(calls[0]?.headers['X-Client-Platform']).toBeUndefined();
+  });
+});

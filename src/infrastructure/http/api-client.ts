@@ -51,6 +51,11 @@ export interface ApiClientOptions {
    * body, which can hold what the person wrote.
    */
   readonly onServerError?: (method: string, path: string, status: number) => void;
+  /**
+   * Sent on every request, streams and files included: which phone and app version this is, so
+   * the backend can tell the signed-in user's iPhone from their Android.
+   */
+  readonly clientHeaders?: Readonly<Record<string, string>>;
 }
 
 export interface RequestOptions<T> {
@@ -248,6 +253,7 @@ export class ApiClient {
   async openStream(req: StreamRequest): Promise<Result<Response, AppError>> {
     const token = (await this.options.tokens?.accessToken()) ?? null;
     const headers: Record<string, string> = {
+      ...this.options.clientHeaders,
       // DRF answers 406 to an Accept it has no renderer for, and the view only has JSON ones.
       // The stream is recognised by the response Content-Type, so the wildcard is what gets in.
       Accept: 'text/event-stream, application/json;q=0.9, */*;q=0.8',
@@ -299,7 +305,11 @@ export class ApiClient {
     Result<{ bytes: Uint8Array; contentType: string; filename: string | null }, AppError>
   > {
     const token = (await this.options.tokens?.accessToken()) ?? null;
-    const headers: Record<string, string> = { Accept: '*/*', 'Accept-Language': 'en' };
+    const headers: Record<string, string> = {
+      ...this.options.clientHeaders,
+      Accept: '*/*',
+      'Accept-Language': 'en',
+    };
     if (token) headers.Authorization = `Bearer ${token}`;
 
     const timeout = timeoutSignal(this.options.timeoutMs);
@@ -370,6 +380,7 @@ export class ApiClient {
 
     // The backend localises its validation messages; English is the one we can map to codes.
     const headers: Record<string, string> = {
+      ...this.options.clientHeaders,
       Accept: 'application/json',
       'Accept-Language': 'en',
     };

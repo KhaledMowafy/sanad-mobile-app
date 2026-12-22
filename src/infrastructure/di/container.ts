@@ -1,3 +1,5 @@
+import Constants from 'expo-constants';
+import { Platform } from 'react-native';
 import type { SessionStore } from '@/application/ports/auth';
 import type { ErrorReporter } from '@/application/ports/error-reporter';
 import type { Clock, IdGenerator } from '@/application/ports/platform';
@@ -61,6 +63,7 @@ import { HttpProfileGateway } from '../adapters/http/http-profile-gateway';
 import { HttpTemplateGateway } from '../adapters/http/http-template-gateway';
 import { API_URL, REQUEST_TIMEOUT_MS, STREAM_TIMEOUT_MS } from '../config';
 import { ApiClient } from '../http/api-client';
+import { clientHeadersFor } from '../http/client-headers';
 import { CrashlyticsErrorReporter } from '../monitoring/crashlytics-error-reporter';
 import { SecureSessionStore } from '../session/secure-session-store';
 import { SessionTokens } from '../session/token-provider';
@@ -108,6 +111,7 @@ function build() {
     onPhoneRequired: () => phoneRequiredListeners.forEach((listener) => listener()),
     onServerError: (method, path, status) =>
       errorReporter.recordError(new Error(`API ${status}: ${method} ${path}`), 'api-server-error'),
+    clientHeaders: clientHeadersFor(Platform.OS, Constants.expoConfig?.version),
   });
 
   const auth = new HttpAuthService(client, session);
