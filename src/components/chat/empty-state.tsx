@@ -7,8 +7,8 @@ import { radius } from '@/theme/tokens';
 const ICON = require('../../../assets/brand/app-icon-sm.png');
 
 /**
- * A new conversation: the greeting and the question box, nothing else. The five things the
- * website's cards offer are in the composer's menu, a legal question unless another is chosen.
+ * A new conversation: the greeting and the question box. The five things the website's cards
+ * offer sit on the box as cards of their own, a legal question unless another is chosen.
  */
 export function EmptyState({
   name,

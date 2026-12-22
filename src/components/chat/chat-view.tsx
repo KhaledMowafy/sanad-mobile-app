@@ -159,6 +159,8 @@ export function ChatView({
     else setMode({ kind: 'template', template });
   };
 
+  const empty = messages.length === 0 && drafts.length === 0;
+
   const composer = useMemo(
     () => (
       <Composer
@@ -177,14 +179,13 @@ export function ChatView({
         onAttach={(files) => void store.getState().attach(files)}
         onDetach={(fileId) => store.getState().detach(fileId)}
         onNewConversation={onNewChat}
+        cards={empty ? 'tiles' : 'chips'}
       />
     ),
     // `send` only closes over the store and the mode setter, both stable.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [streaming, attachments, uploading, uploadProgress, attachmentError, draftError, currentUsage, draftBusy, mode],
+    [streaming, attachments, uploading, uploadProgress, attachmentError, draftError, currentUsage, draftBusy, mode, empty],
   );
-
-  const empty = messages.length === 0 && drafts.length === 0;
 
   // While the keyboard is up it covers the bottom inset, so the composer sits right on top of it.
   const [keyboard, setKeyboard] = useState(false);

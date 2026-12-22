@@ -17,12 +17,14 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { EnvironmentStrip } from '@/components/environment-strip';
 import { Button } from '@/components/ui/button';
 import { AppText } from '@/components/ui/text';
 import { useT } from '@/i18n/use-t';
 import { errorReporter } from '@/infrastructure/di/container';
 import { applyDirection } from '@/presentation/direction';
 import { useAuth } from '@/stores/auth-store';
+import { useEnvironment } from '@/stores/environment-store';
 import { usePrefs } from '@/stores/prefs-store';
 import { ThemeProvider, useTheme } from '@/theme/theme';
 
@@ -88,12 +90,15 @@ export default function RootLayout() {
   const hydrate = usePrefs((s) => s.hydrate);
   const authStatus = useAuth((s) => s.status);
   const bootstrap = useAuth((s) => s.bootstrap);
+  const loadEnvironment = useEnvironment((s) => s.load);
   const [direction, setDirection] = useState<'pending' | 'ready' | 'reloading'>('pending');
 
   useEffect(() => {
     void hydrate();
     void bootstrap();
-  }, [hydrate, bootstrap]);
+    // Not waited for: the first screen does not depend on it, and the band appears when it is known.
+    void loadEnvironment();
+  }, [hydrate, bootstrap, loadEnvironment]);
 
   useEffect(() => {
     if (!prefsReady) return;
@@ -111,7 +116,9 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <ThemeProvider>
-        <Navigator />
+        <EnvironmentStrip>
+          <Navigator />
+        </EnvironmentStrip>
       </ThemeProvider>
     </SafeAreaProvider>
   );

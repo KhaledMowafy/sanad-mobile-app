@@ -154,16 +154,192 @@
     "pricing": "Plans"
   },
   "legal": {
-    "pending": "The full text of this page is being prepared and will be published here.",
     "termsTitle": "Terms of use",
     "privacyTitle": "Privacy policy",
-    "privacySummaryTitle": "Summary of how data is handled",
-    "privacySummary": [
-      "The AI model in Sanadak runs on servers we own and operate.",
-      "Your conversations are tied to your account and no other user can reach them, and you can delete any conversation at any time."
-    ],
     "disclaimerTitle": "Notice",
-    "disclaimer": "Sanadak provides general legal information and does not replace advice from a qualified lawyer. Review the official texts before relying on them."
+    "disclaimer": "Sanadak provides general legal information and does not replace advice from a qualified lawyer. Review the official texts before relying on them.",
+    "terms": {
+      "meta": "Sanadak legal AI · Effective November 2026 · Version 1.0",
+      "notice": {
+        "title": "Binding legal notice",
+        "text": "By continuing to browse the platform, registering, creating an account or using any of its services, you give your express and unconditional electronic acceptance of every clause of this agreement. It takes effect as an electronic signature under Egyptian Law No. 15 of 2004 on Electronic Signature and the rules of the Egyptian Civil Code."
+      },
+      "sections": [
+        {
+          "title": "Introduction and definitions",
+          "blocks": [
+            "Browsing, registering on or using \"Sanadak\" (the \"Platform\" or the \"App\"), paying for any subscription, or clicking the accept button forms a binding electronic contract between you (the \"User\") and the company that owns the Platform, which is subject to Egyptian law (the \"Company\"). If you do not agree to these terms, you must stop using the Platform immediately.",
+            {
+              "list": [
+                "\"Generated Content\": any text, legislative summary, court ruling, analysis, or draft contract or memo that the system produces as a preliminary working draft based on the User's input.",
+                "\"User Data\": all the information, files, documents and text that the User enters or uploads to the Platform for research and analysis."
+              ]
+            }
+          ]
+        },
+        {
+          "title": "Clause 1: Nature of the Platform, and outputs as preliminary guidance drafts",
+          "blocks": [
+            "You acknowledge and agree that Sanadak is a digital research aid that uses artificial intelligence to process and summarise publicly available legal texts and documents. The Platform is not a lawyer or a legal adviser, and it does not provide the human legal services regulated by the Egyptian Advocacy Law No. 17 of 1983 and its amendments.",
+            "All analyses, texts, and draft contracts and memos produced by the Platform are \"preliminary guidance drafts\" only. In no case are they final legal documents or conclusive advice that may be relied on alone."
+          ]
+        },
+        {
+          "title": "Clause 2: No lawyer-client relationship, and the duty to review",
+          "blocks": [
+            "You acknowledge and agree that asking a question, receiving an answer from the Platform, or uploading a document or contract does not, in any circumstances, create an attorney-client relationship. The Platform's outputs carry no official authority before courts, investigating bodies, or administrative or judicial authorities in the Arab Republic of Egypt or elsewhere.",
+            {
+              "lead": "Sole duty to review:",
+              "text": "The User alone bears full and final responsibility for reviewing the Generated Content and verifying that it is accurate, complete, lawful and consistent with the latest legislative amendments and Court of Cassation rulings, before using it in any judicial proceeding or administrative act or presenting it to any client or body. The Company disclaims responsibility for any error or omission in the outputs."
+            }
+          ]
+        },
+        {
+          "title": "Clause 3: Accuracy of outputs and the limits of AI",
+          "blocks": [
+            "The User acknowledges that they understand the technical characteristics of AI models, including the possibility of \"AI hallucinations\" and of shortcomings in interpreting complex legal texts. The User alone bears legal, civil and criminal responsibility for any action or decision taken, or any drafting built, on the Platform's outputs.",
+            "The User must consult official sources, such as the Official Gazette and the Egyptian Gazette, or a registered lawyer, to verify that texts are correct and applicable before relying on them."
+          ]
+        },
+        {
+          "title": "Clause 4: Limit of liability",
+          "blocks": [
+            "To the fullest extent permitted by law, and in all cases, the Company's total financial liability to the User for any direct damages, if established by a final and conclusive judgment of the competent court, shall not exceed the subscription fees the User actually paid in the three (3) months before the event.",
+            {
+              "lead": "Exclusion of consequential damages:",
+              "text": "The Company fully disclaims liability for any indirect, consequential or incidental damages, including loss of profit, loss of the opportunity to win cases, loss of clients, missed appeal deadlines, and damage to professional reputation."
+            }
+          ]
+        },
+        {
+          "title": "Clause 5: Intellectual property and User Data",
+          "blocks": [
+            "The Platform's code, designs and databases are the exclusive property of the Company and are protected by the Intellectual Property Rights Protection Law No. 82 of 2002.",
+            "The User keeps ownership of their data and grants the Company a limited technical licence to process it solely to run the service and provide the analyses the User requests, without selling it or sharing it commercially with any third party. The handling of data is set out in the Privacy Policy."
+          ]
+        },
+        {
+          "title": "Clause 6: Lawful use",
+          "blocks": [
+            "It is prohibited to decompile or reverse engineer the Platform, to scrape its content automatically (web scraping), or to access its services by any means other than those it provides. This breaches this agreement and may constitute an offence under the Anti-Cyber and Information Technology Crimes Law No. 175 of 2018."
+          ]
+        },
+        {
+          "title": "Clause 7: Indemnity, governing law and jurisdiction",
+          "blocks": [
+            "The User agrees to indemnify the Company and hold it harmless against any claims or complaints brought by any party as a result of the User's misuse of the Platform.",
+            "This agreement is governed by the laws in force in the Arab Republic of Egypt, and the Economic Courts in Cairo have exclusive jurisdiction."
+          ]
+        },
+        {
+          "title": "Clause 8: Conversational language and use before judicial bodies",
+          "blocks": [
+            {
+              "steps": [
+                "Nature of the language: the Platform's use of direct address, such as \"you\", \"your case\" and \"your position\", is a software simulation of conversation and is not personal advice in any respect.",
+                "No presenting outputs to the courts: it is prohibited to present the Platform's outputs to, or cite them before, any judicial body, public prosecution or the Bar Association. The outputs are for the User's own personal research and assistance only.",
+                "Indemnity for syndicate complaints: the User undertakes to indemnify the Company and the Platform's developers against any claims or complaints brought by the Bar Association or any other professional syndicate alleging practice of the profession without a licence.",
+                "No criminal intent: both parties acknowledge that the mental element of any offence of practising a profession without a licence is absent, because the system is a non-human computer program intended for information research."
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "privacy": {
+      "meta": "Compliance with Egyptian Personal Data Protection Law No. 151 of 2020 · Effective November 2026",
+      "notice": {
+        "title": "Our commitment to the confidentiality of your work",
+        "text": "We do not sell your data, and we do not use the questions, contracts or cases you write or upload to train AI models. Sanadak's model runs on servers we own and operate, and your conversations are tied to your account and cannot be reached by any other user."
+      },
+      "sections": [
+        {
+          "title": "1. Scope and legal basis",
+          "blocks": [
+            "This policy explains how we collect, process and protect your data when you use the Sanadak platform. It is designed to comply with Egyptian Law No. 151 of 2020 on the Protection of Personal Data and with the principles of professional confidentiality in legal work, to keep the work of lawyers, researchers and legal advisers safe."
+          ]
+        },
+        {
+          "title": "2. The data we collect",
+          "blocks": [
+            "We collect only what is needed to provide the service:",
+            {
+              "list": [
+                "Account data: your name, email address and password. The password is stored in an encrypted form that cannot be read.",
+                "Conversations: the questions you ask, the answers, and the sources linked to them.",
+                "Files and documents: the images, PDF and Word files and text you choose to upload with your questions, and the drafts and memos you request.",
+                "Usage data: the number of tokens used and pages read under your plan.",
+                "Subscription and payment data: the plan, the amount and the payment status. Payments are processed by an approved electronic payment gateway (Kashier), and we do not keep your card numbers."
+              ]
+            }
+          ]
+        },
+        {
+          "title": "3. How we use your data, and where it is processed",
+          "blocks": [
+            "We use your data to provide the answers and drafts you request, to manage your account and plan, to show your usage, and to keep the service secure. The AI model and the legislation database run on servers we own and operate.",
+            {
+              "lead": "No training on your data:",
+              "text": "Your questions, the texts of your cases, and the contracts you upload are not used to train or improve AI models."
+            },
+            {
+              "lead": "No sale and no advertising:",
+              "text": "We do not sell your data and we do not use it for targeted advertising."
+            },
+            {
+              "lead": "Third parties:",
+              "text": "We share your data with no third party except as needed to run the service, such as the payment gateway when you complete a subscription."
+            }
+          ]
+        },
+        {
+          "title": "4. Files and documents you upload",
+          "blocks": [
+            "The files you upload are kept with the conversation they were uploaded in, so the Platform can read them, answer from them and prepare drafts from them. Nobody but you can access them. They are deleted with the conversation when you delete it, and with your account when you delete that."
+          ]
+        },
+        {
+          "title": "5. Security",
+          "blocks": [
+            "We apply technical and organisational measures to protect your data:",
+            {
+              "list": [
+                "Your data travels between your device and our servers over an encrypted connection (HTTPS).",
+                "Only your account can reach your conversation and research history.",
+                "Passwords are never stored as readable text.",
+                "We do not keep payment card numbers. They are handled by the payment gateway alone."
+              ]
+            }
+          ]
+        },
+        {
+          "title": "6. Retention and deletion",
+          "blocks": [
+            "We keep your data for as long as your account exists. You can delete any conversation at any time, and its files are deleted with it. You can also permanently delete your account from the \"My account\" page, which deletes your conversations, files, documents and the records linked to it. This cannot be undone."
+          ]
+        },
+        {
+          "title": "7. Your rights under Law No. 151 of 2020",
+          "blocks": [
+            "Egyptian law gives you rights you can exercise at any time:",
+            {
+              "list": [
+                "Right of access: review your data and conversation history in your account, and ask for a copy by contacting us through the support channels published on the Platform.",
+                "Right to correction: change any inaccurate data.",
+                "Right to erasure: delete any conversation, or permanently delete your account with all its data.",
+                "Right to withdraw consent: stop using the Platform and delete your account at any time, without restriction."
+              ]
+            }
+          ]
+        },
+        {
+          "title": "8. Changes to this policy",
+          "blocks": [
+            "We may update this policy when the way the Platform works or the legal requirements change. We will publish the latest version on this page with its effective date."
+          ]
+        }
+      ]
+    }
   },
   "auth": {
     "panel": {
@@ -949,7 +1125,6 @@
       "hint": "Subscriptions and top-ups are handled on our website. Sign in there to pay. Your plan updates here once the payment is confirmed.",
       "refresh": "Refresh my plan"
     },
-    "legalSoon": "The full text of this page is being prepared and will be published here.",
     "landing": {
       "menuAccount": "Account",
       "goToChat": "Go to conversations"
@@ -969,6 +1144,11 @@
       "section": "Delete account",
       "intro": "Permanently delete your account and everything in it."
     },
-    "disclaimer": "Sanadak does not replace a qualified lawyer."
+    "disclaimer": "Sanadak does not replace a qualified lawyer.",
+    "server": {
+      "staging": "Staging server · nothing here reaches the live service",
+      "development": "Development server · not the live service",
+      "other": "{name} server · not the live service"
+    }
   }
 }

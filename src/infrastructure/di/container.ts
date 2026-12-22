@@ -40,6 +40,7 @@ import {
   SearchConversations,
 } from '@/application/use-cases/conversations';
 import { CreateDraft, DownloadDraft, GetDraft, ListDrafts } from '@/application/use-cases/drafts';
+import { GetEnvironment } from '@/application/use-cases/environment';
 import { GetLimits } from '@/application/use-cases/limits';
 import { GetProfile } from '@/application/use-cases/profile';
 import { RegenerateAnswer } from '@/application/use-cases/regenerate-answer';
@@ -53,6 +54,7 @@ import { HttpBillingGateway } from '../adapters/http/http-billing-gateway';
 import { HttpChatGateway } from '../adapters/http/http-chat-gateway';
 import { HttpConversationRepository } from '../adapters/http/http-conversation-repository';
 import { HttpDraftGateway } from '../adapters/http/http-draft-gateway';
+import { HttpEnvironmentGateway } from '../adapters/http/http-environment-gateway';
 import { HttpLimitsGateway } from '../adapters/http/http-limits-gateway';
 import { HttpLegalTextRepository } from '../adapters/http/http-pending-adapters';
 import { HttpProfileGateway } from '../adapters/http/http-profile-gateway';
@@ -115,6 +117,7 @@ function build() {
   const attachments = new HttpAttachmentGateway(client);
   const drafts = new HttpDraftGateway(client);
   const limits = new HttpLimitsGateway(client);
+  const environment = new HttpEnvironmentGateway(client);
   const profile = new HttpProfileGateway(client);
   const templates = new HttpTemplateGateway(client);
   const billing = new HttpBillingGateway(client);
@@ -156,6 +159,7 @@ function build() {
       listDrafts: new ListDrafts(drafts),
       downloadDraft: new DownloadDraft(drafts),
       getLimits: new GetLimits(limits),
+      getEnvironment: new GetEnvironment(environment),
       getProfile: new GetProfile(profile),
       getCatalogue: new GetCatalogue(billing),
       getSubscription: new GetSubscription(billing),
