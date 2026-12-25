@@ -21,6 +21,9 @@ const ICON = require('../../../assets/brand/app-icon-sm.png');
 /** A long request scrolls inside its bubble rather than pushing the conversation off the screen. */
 const LONG_REQUEST_CHARS = 1500;
 
+/** Refusals that already say when to try again: the general hint would only repeat it. */
+const SAYS_WHEN_TO_RETRY = new Set(['still_answering', 'too_many_answers']);
+
 /** What the person sent, with the files that went with it. */
 function UserBubble({
   text,
@@ -196,7 +199,11 @@ export const AssistantMessage = memo(function AssistantMessage({ message }: { me
       ) : null}
 
       {message.status === 'error' ? (
-        <Banner tone="error">{`${t(`errors.${errorKey}`)} ${t('message.retryHint')}`}</Banner>
+        <Banner tone="error">
+          {SAYS_WHEN_TO_RETRY.has(errorKey)
+            ? t(`errors.${errorKey}`)
+            : `${t(`errors.${errorKey}`)} ${t('message.retryHint')}`}
+        </Banner>
       ) : null}
 
       {message.status === 'stopped' ? (

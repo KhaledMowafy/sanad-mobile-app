@@ -120,6 +120,23 @@ describe('conversation use cases', () => {
     });
   });
 
+  it('says whether the last answer is still being written, and null when the backend does not', async () => {
+    const writing = conversation({ id: 'w', answering: true });
+    const done = conversation({ id: 'd', answering: false });
+    const r = new FakeConversationRepository([writing, done]);
+    const read = async (id: string) => {
+      const result = await new GetConversation(r).execute(id);
+      return result.ok ? result.value.answering : 'failed';
+    };
+    expect(await read('w')).toBe(true);
+    expect(await read('d')).toBe(false);
+    // `today` comes from a backend that does not say: unknown, not "no".
+    expect(await new GetConversation(repo()).execute('c1')).toMatchObject({
+      ok: true,
+      value: { answering: null },
+    });
+  });
+
   it('renames with validation', async () => {
     const r = repo();
     const useCase = new RenameConversation(r);

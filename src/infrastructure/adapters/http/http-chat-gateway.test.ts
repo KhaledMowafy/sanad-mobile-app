@@ -433,6 +433,30 @@ describe('HttpChatGateway', () => {
     expect(events).toEqual([{ type: 'error', code }]);
   });
 
+  it.each(['still_answering', 'too_many_answers'])(
+    'reports an ask refused with 409 %s by its reason, with nothing taken',
+    async (reason) => {
+      const { fetch } = fakeFetch([
+        json(409, {
+          status_code: 409,
+          status: 0,
+          message: 'The previous question is still being answered.',
+          data: reason,
+        }),
+      ]);
+      const events = await collect(gatewayFor(fetch).streamAnswer(request()));
+      expect(events).toEqual([{ type: 'error', code: reason }]);
+    },
+  );
+
+  it('keeps any other 409 a server error', async () => {
+    const { fetch } = fakeFetch([
+      json(409, { status_code: 409, status: 0, message: 'Conflict.', data: null }),
+    ]);
+    const events = await collect(gatewayFor(fetch).streamAnswer(request()));
+    expect(events).toEqual([{ type: 'error', code: 'server_error' }]);
+  });
+
   it('treats a 200 that is not an event stream as a failure', async () => {
     const { fetch } = fakeFetch([json(200, envelope({ ok: true }))]);
     const events = await collect(gatewayFor(fetch).streamAnswer(request()));
@@ -497,6 +521,30 @@ describe('HttpChatGateway', () => {
     expect(events).toHaveLength(1);
   });
 
+  it('stops an answer with an empty POST to the conversation, and says whether one was running', async () => {
+    const { fetch, calls } = fakeFetch([
+      json(200, envelope({ stopping: true })),
+      json(200, envelope({ stopping: false })),
+    ]);
+    const gateway = gatewayFor(fetch);
+    expect(await gateway.stopAnswer('135')).toEqual({ ok: true, value: true });
+    expect(await gateway.stopAnswer('135')).toEqual({ ok: true, value: false });
+    expect(calls[0]?.method).toBe('POST');
+    expect(calls[0]?.url.pathname).toBe('/api/conversations/135/stop');
+    expect(calls[0]?.headers.Authorization).toBe('Bearer tok');
+    expect(calls[0]?.body).toBeNull();
+  });
+
+  it('reports a backend without the stop route as not found, for the caller to ignore', async () => {
+    const { fetch } = fakeFetch([
+      json(404, { status_code: 404, status: 0, message: 'Not found.', data: null }),
+    ]);
+    expect(await gatewayFor(fetch).stopAnswer('135')).toEqual({
+      ok: false,
+      error: { kind: 'not_found' },
+    });
+  });
+
   it('accepts feedback as a no-op', async () => {
     const { fetch } = fakeFetch([]);
     expect(
@@ -513,6 +561,11 @@ describe('codeForError', () => {
   it('covers conflict and unknown as server errors', () => {
     expect(codeForError({ kind: 'conflict', code: 'x' })).toBe('server_error');
     expect(codeForError({ kind: 'unknown', message: null })).toBe('server_error');
+  });
+
+  it('keeps the two reasons an ask waits for another answer', () => {
+    expect(codeForError({ kind: 'conflict', code: 'still_answering' })).toBe('still_answering');
+    expect(codeForError({ kind: 'conflict', code: 'too_many_answers' })).toBe('too_many_answers');
   });
 });
 
@@ -577,5 +630,16 @@ describe('end to end with StreamAnswer', () => {
     let last;
     for await (const snapshot of streamAnswer.execute(request())) last = snapshot;
     expect(last?.message).toMatchObject({ status: 'error', errorCode: 'invalid_request' });
+  });
+
+  it('shows why an ask must wait for the answer before it', async () => {
+    const { fetch } = fakeFetch([
+      json(409, { status_code: 409, status: 0, message: 'Still answering.', data: 'still_answering' }),
+    ]);
+    const streamAnswer = new StreamAnswer(gatewayFor(fetch), new FixedClock(), new SequentialIds());
+    let last;
+    for await (const snapshot of streamAnswer.execute(request())) last = snapshot;
+    expect(last?.message).toMatchObject({ status: 'error', errorCode: 'still_answering' });
+    expect(last?.accepted).toBe(false);
   });
 });

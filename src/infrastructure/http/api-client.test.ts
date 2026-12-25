@@ -61,6 +61,17 @@ describe('ApiClient.request', () => {
     expect(result).toEqual({ ok: false, error: expected });
   });
 
+  it.each(['still_answering', 'too_many_answers'])(
+    'names a 409 by the key in data, %s, not by its English message',
+    async (reason) => {
+      const { fetch } = fakeFetch([
+        json(409, { status_code: 409, status: 0, message: 'Still answering.', data: reason }),
+      ]);
+      const result = await make(fetch).request({ method: 'POST', path: '/x', schema });
+      expect(result).toEqual({ ok: false, error: { kind: 'conflict', code: reason } });
+    },
+  );
+
   it('maps validation errors with field names and a plain string body', async () => {
     const withFields = fakeFetch([
       json(400, {

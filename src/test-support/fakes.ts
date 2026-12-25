@@ -56,6 +56,14 @@ export class FakeChatGateway implements ChatGateway {
     this.feedback.push(input);
     return Promise.resolve(this.feedbackResult);
   }
+
+  stopped: string[] = [];
+  stopResult: Result<boolean, AppError> = ok(true);
+
+  stopAnswer(conversationId: string): Promise<Result<boolean, AppError>> {
+    this.stopped.push(conversationId);
+    return Promise.resolve(this.stopResult);
+  }
 }
 
 export async function* toStream(events: ChatEvent[]): AsyncGenerator<ChatEvent> {

@@ -10,7 +10,7 @@ import {
 import type { ChatEvent, StreamAnswerRequest } from '../ports/chat-gateway';
 import { RegenerateAnswer } from './regenerate-answer';
 import { SendMessage } from './send-message';
-import { StopGeneration } from './stop-generation';
+import { StopAnswer, StopGeneration } from './stop-generation';
 import {
   STREAM_CLOSED_ERROR,
   STREAM_FAILED_ERROR,
@@ -286,6 +286,23 @@ describe('StopGeneration', () => {
     const controller = new AbortController();
     new StopGeneration().execute(controller);
     expect(controller.signal.aborted).toBe(true);
+  });
+});
+
+describe('StopAnswer', () => {
+  it('asks the gateway to stop the answer being written in the conversation', async () => {
+    const gateway = new FakeChatGateway();
+    expect(await new StopAnswer(gateway).execute('c1')).toEqual({ ok: true, value: true });
+    expect(gateway.stopped).toEqual(['c1']);
+  });
+
+  it('passes a refusal through, for the caller to ignore', async () => {
+    const gateway = new FakeChatGateway();
+    gateway.stopResult = { ok: false, error: { kind: 'not_found' } };
+    expect(await new StopAnswer(gateway).execute('c1')).toEqual({
+      ok: false,
+      error: { kind: 'not_found' },
+    });
   });
 });
 

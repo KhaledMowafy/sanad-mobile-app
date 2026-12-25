@@ -69,6 +69,7 @@ export class HttpConversationRepository implements ConversationRepository {
 
     const messages: Message[] = [];
     let usage: UsageSnapshot | undefined;
+    let answering: boolean | undefined;
     let cursor: string | undefined;
     for (let page = 0; page < MAX_MESSAGE_PAGES; page++) {
       const result = await this.client.request({
@@ -78,8 +79,12 @@ export class HttpConversationRepository implements ConversationRepository {
       });
       if (!result.ok) return result;
 
-      // The first page is the newest, so its usage is where the conversation stands now.
-      if (page === 0) usage = toUsageSnapshot(result.value.usage) ?? undefined;
+      // The first page is the newest, so its usage is where the conversation stands now, and its
+      // `answering` is about the last question.
+      if (page === 0) {
+        usage = toUsageSnapshot(result.value.usage) ?? undefined;
+        answering = result.value.answering ?? undefined;
+      }
       for (const raw of result.value.messages) {
         const message = toMessage(raw);
         if (message) messages.push(message);
@@ -92,6 +97,7 @@ export class HttpConversationRepository implements ConversationRepository {
       ...toConversationSummary(summary.value),
       messages: messages.sort(byCreatedAt),
       usage,
+      ...(answering === undefined ? {} : { answering }),
     });
   }
 

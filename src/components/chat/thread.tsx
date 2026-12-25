@@ -39,8 +39,8 @@ export function Thread({
   messages: MessageDto[];
   drafts?: DraftDto[];
   /**
-   * The last question has no answer stored: 'preparing' while one may still be on its way (asked
-   * from a screen since left), 'lost' once it is too old for that.
+   * The last question has no answer stored: 'preparing' while one is on its way (the server says
+   * it is writing it, or an older one is guessed to be), 'lost' once none is coming.
    */
   pending?: 'preparing' | 'lost' | null;
 }) {

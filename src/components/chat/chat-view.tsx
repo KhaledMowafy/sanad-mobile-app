@@ -8,7 +8,12 @@ import { IconButton } from '@/components/ui/icon-button';
 import { AppText } from '@/components/ui/text';
 import { isWizardTemplate, type TemplateGroup } from '@/domain/entities/template';
 import { useT } from '@/i18n/use-t';
-import { getContainer } from '@/infrastructure/di/container';
+import {
+  answerDeadline,
+  answerPollDelay,
+  pendingAnswer,
+  unansweredQuestion,
+} from '@/presentation/chat/answer-wait';
 import { createChatStore, type ChatStore } from '@/presentation/chat/chat-store';
 import { ASK_MODE, type ComposerMode } from '@/presentation/chat/composer-mode';
 import { streamingFor, trackStreaming } from '@/presentation/chat/live-answers';
@@ -21,14 +26,6 @@ import { Composer } from './composer';
 import { EmptyState } from './empty-state';
 import { TemplatePicker } from './template-picker';
 import { Thread } from './thread';
-
-/**
- * How long a question without a stored answer may still be getting one. The longest case answer
- * is a few minutes; past this, none is coming.
- */
-const ANSWER_WAIT_MS = 15 * 60 * 1000;
-/** How often a conversation reopened while its answer is prepared elsewhere is read again. */
-const ANSWER_POLL_MS = 8000;
 
 /** Whether `deadline` (ms) has passed, re-read once when it does. Null without a deadline. */
 function usePast(deadline: number | null): boolean | null {
@@ -52,6 +49,7 @@ export function ChatView({
   initialMessages,
   title,
   usage = null,
+  initialAnswering = null,
   userName,
   evening,
   onConversationCreated,
@@ -61,6 +59,8 @@ export function ChatView({
   initialMessages: MessageDto[];
   title: string | null;
   usage?: UsageSnapshotDto | null;
+  /** Whether the server was still writing the answer to the last question when it was read. */
+  initialAnswering?: boolean | null;
   userName: string;
   evening: boolean;
   onConversationCreated: (id: string) => void;
@@ -85,6 +85,7 @@ export function ChatView({
       locale,
       limits,
       usage,
+      answering: initialAnswering,
       stream: streamChat,
       onConversationCreated,
       // Pulls the new or re-ordered conversation into the sidebar.
@@ -105,6 +106,7 @@ export function ChatView({
   const draftError = useStore(store, (s) => s.draftError);
   const currentUsage = useStore(store, (s) => s.usage);
   const id = useStore(store, (s) => s.conversationId);
+  const answering = useStore(store, (s) => s.answering);
   const streaming = phase === 'streaming';
 
   useEffect(() => {
@@ -117,30 +119,21 @@ export function ChatView({
     store.getState().adoptMessages(initialMessages);
   }, [store, initialMessages]);
 
-  // A conversation reopened while its last question is answered from a screen since left, or
-  // after the app was closed: the backend stores the answer when it is done, so the conversation
-  // is read again until then.
-  const last = messages.at(-1);
-  const unanswered =
-    !streaming &&
-    last?.role === 'user' &&
-    /^\d+$/.test(last.id) &&
-    !drafts.some((draft) => draft.createdAt > last.createdAt)
-      ? last
-      : null;
-  const past = usePast(unanswered ? Date.parse(unanswered.createdAt) + ANSWER_WAIT_MS : null);
-  const pending = unanswered && past !== null ? (past ? 'lost' : 'preparing') : null;
+  // A conversation reopened while its last question is answered from a screen since left, over a
+  // stream that broke, or after the app was closed: the backend stores the answer when it is done,
+  // so the conversation is read again until then (`answer-wait`).
+  const question = streaming ? null : unansweredQuestion(messages, drafts);
+  const past = usePast(answerDeadline(question, answering));
+  const pending = pendingAnswer({ streaming, question, answering, past });
+  // The server says it is writing the answer: Stop is offered for it, and no new question, which
+  // would have it stopped.
+  const busy = streaming || answering === true;
+  const pollDelay = id === null ? null : answerPollDelay(pending, answering);
   useEffect(() => {
-    if (pending !== 'preparing' || id === null) return;
-    const timer = setInterval(() => {
-      void getContainer()
-        .useCases.getConversation.execute(id)
-        .then((result) => {
-          if (result.ok) store.getState().adoptMessages(result.value.messages);
-        });
-    }, ANSWER_POLL_MS);
+    if (pollDelay === null) return;
+    const timer = setInterval(() => void store.getState().refresh(), pollDelay);
     return () => clearInterval(timer);
-  }, [pending, id, store]);
+  }, [pollDelay, store]);
 
   const [mode, setMode] = useState<ComposerMode>(ASK_MODE);
   const [picker, setPicker] = useState<{ open: boolean; group: TemplateGroup | null }>({
@@ -166,7 +159,7 @@ export function ChatView({
       <Composer
         onSend={send}
         onStop={() => store.getState().stop()}
-        streaming={streaming}
+        streaming={busy}
         attachments={attachments}
         uploading={uploading}
         uploadProgress={uploadProgress}
@@ -184,7 +177,7 @@ export function ChatView({
     ),
     // `send` only closes over the store and the mode setter, both stable.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [streaming, attachments, uploading, uploadProgress, attachmentError, draftError, currentUsage, draftBusy, mode, empty],
+    [busy, attachments, uploading, uploadProgress, attachmentError, draftError, currentUsage, draftBusy, mode, empty],
   );
 
   // While the keyboard is up it covers the bottom inset, so the composer sits right on top of it.

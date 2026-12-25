@@ -47,7 +47,7 @@ import { GetLimits } from '@/application/use-cases/limits';
 import { GetProfile } from '@/application/use-cases/profile';
 import { RegenerateAnswer } from '@/application/use-cases/regenerate-answer';
 import { SendMessage } from '@/application/use-cases/send-message';
-import { StopGeneration } from '@/application/use-cases/stop-generation';
+import { StopAnswer, StopGeneration } from '@/application/use-cases/stop-generation';
 import { StreamAnswer } from '@/application/use-cases/stream-answer';
 import { ListTemplates, StartContractWizard } from '@/application/use-cases/templates';
 import { HttpAttachmentGateway } from '../adapters/http/http-attachment-gateway';
@@ -152,6 +152,7 @@ function build() {
       sendMessage: new SendMessage(clock, ids),
       streamAnswer: new StreamAnswer(chat, clock, ids),
       stopGeneration: new StopGeneration(),
+      stopAnswer: new StopAnswer(chat),
       regenerateAnswer: new RegenerateAnswer(conversations),
       startConversation: new StartConversation(conversations),
       listAttachments: new ListAttachments(attachments),

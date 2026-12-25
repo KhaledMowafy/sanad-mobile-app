@@ -9,6 +9,12 @@ export interface Conversation {
   readonly updatedAt: Date;
   /** Where the conversation and the account stand against their limits. Detail view only. */
   readonly usage?: UsageSnapshot | undefined;
+  /**
+   * The backend is still writing the answer to the last question. An answer goes on after the
+   * app that asked closes its stream, and is stored when it ends. Absent from a backend that does
+   * not say. Detail view only.
+   */
+  readonly answering?: boolean | undefined;
 }
 
 export function renameConversation(conversation: Conversation, title: string): Conversation {

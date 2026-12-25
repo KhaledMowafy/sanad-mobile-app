@@ -4,7 +4,7 @@ import type { ChatEvent, ChatGateway, StreamAnswerRequest } from '@/application/
 import { ok, type Result } from '@/application/result';
 import type { Feedback } from '@/domain/value-objects/feedback';
 import type { ApiClient } from '@/infrastructure/http/api-client';
-import { apiConversationSchema } from '@/infrastructure/http/api-schemas';
+import { apiConversationSchema, apiStopSchema } from '@/infrastructure/http/api-schemas';
 import { readSse } from '@/infrastructure/http/sse';
 import { toAnswerUsage } from '@/infrastructure/http/usage-mappers';
 import { parseCitations, parseReferences } from './mappers';
@@ -74,6 +74,12 @@ export function codeForError(error: AppError): string {
       return `limit_${error.limit}`;
     case 'rate_limited':
       return 'rate_limited';
+    case 'conflict':
+      // An answer goes on after its stream closes: the conversation's last one is still being
+      // written, or too many of the person's are. Nothing was asked; the person waits and retries.
+      return error.code === 'still_answering' || error.code === 'too_many_answers'
+        ? error.code
+        : 'server_error';
     case 'network':
       return 'network';
     default:
@@ -200,6 +206,15 @@ export class HttpChatGateway implements ChatGateway {
         return;
       }
     }
+  }
+
+  async stopAnswer(conversationId: string): Promise<Result<boolean, AppError>> {
+    const result = await this.client.request({
+      method: 'POST',
+      path: `/conversations/${encodeURIComponent(conversationId)}/stop`,
+      schema: apiStopSchema,
+    });
+    return result.ok ? ok(result.value.stopping === true) : result;
   }
 
   submitFeedback(_input: {

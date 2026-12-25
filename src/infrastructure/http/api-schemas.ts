@@ -104,6 +104,13 @@ export const apiMessagesPageSchema = z.looseObject({
   has_more: z.boolean().nullish(),
   /** {conversation, user}: where the conversation and the month stand. */
   usage: z.unknown().optional(),
+  /** The answer to the last question is still being written. Absent from older backends. */
+  answering: z.boolean().nullish(),
+});
+
+/** POST /conversations/<id>/stop: false when no answer was being written. */
+export const apiStopSchema = z.looseObject({
+  stopping: z.boolean().nullish(),
 });
 
 /** For endpoints whose "data" we do not read, such as DELETE or logout. */

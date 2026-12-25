@@ -123,6 +123,65 @@ describe('messages', () => {
     expect(calls[2]?.url.searchParams.get('cursor')).toBe('abc');
   });
 
+  it.each([
+    [true, true],
+    [false, false],
+    [null, undefined],
+  ])('reads answering %s from the newest page as %s', async (sent, read) => {
+    const { fetch } = fakeFetch([
+      json(200, envelope(summary)),
+      json(
+        200,
+        envelope({
+          messages: [msg(2, 'user', '2026-10-15T10:01:00Z')],
+          next_cursor: null,
+          has_more: false,
+          answering: sent,
+        }),
+      ),
+    ]);
+    const result = await new HttpConversationRepository(client(fetch, session)).get('7');
+    if (!result.ok) throw new Error('expected ok');
+    expect(result.value.answering).toBe(read);
+  });
+
+  it('leaves answering out when the backend does not send it', async () => {
+    // An older backend: whether an answer is still being written is unknown, not "no".
+    const { fetch } = fakeFetch([
+      json(200, envelope(summary)),
+      json(200, envelope({ messages: [], next_cursor: null, has_more: false })),
+    ]);
+    const result = await new HttpConversationRepository(client(fetch, session)).get('7');
+    if (!result.ok) throw new Error('expected ok');
+    expect(result.value).not.toHaveProperty('answering');
+  });
+
+  it('takes answering from the newest page only', async () => {
+    const { fetch } = fakeFetch([
+      json(200, envelope(summary)),
+      json(
+        200,
+        envelope({
+          messages: [msg(3, 'user', '2026-10-15T10:03:00Z')],
+          next_cursor: 'abc',
+          has_more: true,
+          answering: true,
+        }),
+      ),
+      json(
+        200,
+        envelope({
+          messages: [msg(1, 'user', '2026-10-15T10:01:00Z')],
+          next_cursor: null,
+          has_more: false,
+          answering: false,
+        }),
+      ),
+    ]);
+    const result = await new HttpConversationRepository(client(fetch, session)).get('7');
+    expect(result.ok && result.value.answering).toBe(true);
+  });
+
   it('passes a malformed-cursor 400 through', async () => {
     const { fetch } = fakeFetch([
       json(200, envelope(summary)),

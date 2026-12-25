@@ -88,6 +88,7 @@ export function toConversationDto(conversation: Conversation): ConversationDto {
     createdAt: conversation.createdAt.toISOString(),
     updatedAt: conversation.updatedAt.toISOString(),
     usage: conversation.usage ?? null,
+    answering: conversation.answering ?? null,
   };
 }
 

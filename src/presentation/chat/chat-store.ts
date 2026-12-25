@@ -11,6 +11,8 @@ import { isReading, isSettled } from '@/domain/entities/chat-attachment';
 import { DEFAULT_LIMITS, type UsageLimits } from '@/domain/entities/limits';
 import { blockingLimit } from '@/domain/entities/usage';
 import { DomainError } from '@/domain/errors/domain-error';
+import { answerApi, type AnswerApi } from './answer-client';
+import { ANSWERING_POLL_MS, lostConnection } from './answer-wait';
 import { attachmentApi, type AttachmentApi, type PickedFile } from './attachment-client';
 import { ASK_MODE, type ComposerMode } from './composer-mode';
 import { draftApi, type DraftApi } from './draft-client';
@@ -19,6 +21,8 @@ import { templateApi, type TemplateApi } from './template-client';
 
 const POLL_MS = 2500;
 const DRAFT_POLL_MS = 4000;
+/** Reads of a conversation whose stream broke, while the connection may still be down. */
+const RECOVER_TRIES = 6;
 
 const draftSettled = (draft: DraftDto) => draft.status === 'done' || draft.status === 'failed';
 
@@ -51,11 +55,26 @@ export interface ChatState {
   draftError: string | null;
   /** Where the conversation and the month stand against their limits. */
   usage: UsageSnapshotDto | null;
+  /**
+   * The server is still writing the answer to the last question, with no stream here to carry it,
+   * as it said when last read; null when it did not say (an older backend) or a question has been
+   * asked here since.
+   */
+  answering: boolean | null;
   /** Sends in the chosen mode: a question, a review, or a request for a Word document. */
   send: (text: string, options?: { mode?: ComposerMode }) => Promise<void>;
   /** Opens the question-by-question wizard for a contract template. */
   startContract: (template: TemplateDto) => Promise<void>;
+  /**
+   * Stops the answer: the one streaming here, or the one the server is writing without a stream
+   * here. Either way the server is asked to stop it, since closing a stream no longer does.
+   */
   stop: () => void;
+  /**
+   * Reads the conversation again, as a screen waiting for its reply does every few seconds: takes
+   * the messages when the server has more, and what it says about the answer being written.
+   */
+  refresh: () => Promise<void>;
   attach: (files: readonly PickedFile[]) => Promise<void>;
   detach: (id: string) => void;
   /** Counts the files already in a reopened conversation, so the room left is known. */
@@ -87,8 +106,11 @@ export interface ChatStoreOptions {
   attachmentApi?: AttachmentApi;
   draftApi?: DraftApi;
   templateApi?: TemplateApi;
+  answerApi?: AnswerApi;
   limits?: UsageLimits;
   usage?: UsageSnapshotDto | null;
+  /** What the server said about the answer to the last question when the conversation was read. */
+  answering?: boolean | null;
   /** Called once, when a brand new conversation gets its id. */
   onConversationCreated?: (id: string) => void;
   /**
@@ -101,6 +123,8 @@ export interface ChatStoreOptions {
   now?: () => Date;
   pollMs?: number;
   draftPollMs?: number;
+  /** Between reads of a conversation whose stream broke. */
+  recoverMs?: number;
 }
 
 export type ChatStore = ReturnType<typeof createChatStore>;
@@ -110,13 +134,16 @@ export function createChatStore(options: ChatStoreOptions) {
   const files = options.attachmentApi ?? attachmentApi;
   const memos = options.draftApi ?? draftApi;
   const templates = options.templateApi ?? templateApi;
+  const answers = options.answerApi ?? answerApi;
   const limits = options.limits ?? DEFAULT_LIMITS;
   const pollMs = options.pollMs ?? POLL_MS;
   const draftPollMs = options.draftPollMs ?? DRAFT_POLL_MS;
+  const recoverMs = options.recoverMs ?? ANSWERING_POLL_MS;
   let controller: AbortController | null = null;
   let counter = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let draftTimer: ReturnType<typeof setTimeout> | null = null;
+  let recoverTimer: ReturnType<typeof setTimeout> | null = null;
   let disposed = false;
   let uploadChain: Promise<void> = Promise.resolve();
   let announced = options.conversationId !== null;
@@ -196,6 +223,33 @@ export function createChatStore(options: ChatStoreOptions) {
       if (usage) set({ usage });
     };
 
+    /**
+     * An answer asked here lost its stream before its end. The backend goes on answering after a
+     * stream closes, so this phone's copy, ending in an error, is replaced by the server's once
+     * the server says where its answer stands: still being written, and the screen waits for it,
+     * or done. A turn refused before the backend had it goes with this copy, as it would from the
+     * conversation opened again. An older backend says nothing; it stopped the answer with the
+     * stream, so the error stands. A read that fails, as it will while the connection that broke
+     * is still down, is tried again a few times.
+     */
+    const recover = async (id: string, tries: number) => {
+      recoverTimer = null;
+      const read = await answers.read(id);
+      // Gone, or another question asked meanwhile: its own stream knows better.
+      if (disposed || get().phase !== 'idle' || get().conversationId !== id) return;
+      if (!read) {
+        if (tries > 1) recoverTimer = setTimeout(() => void recover(id, tries - 1), recoverMs);
+        return;
+      }
+      if (read.answering === null) return;
+      set({ messages: read.messages, answering: read.answering });
+    };
+
+    const stopRecovering = () => {
+      if (recoverTimer) clearTimeout(recoverTimer);
+      recoverTimer = null;
+    };
+
     const requestMemo = async (text: string, templateCode?: string) => {
       if (get().draftBusy) return;
       const pending = get().attachments;
@@ -258,12 +312,38 @@ export function createChatStore(options: ChatStoreOptions) {
       draftBusy: false,
       draftError: null,
       usage: options.usage ?? null,
+      answering: options.answering ?? null,
 
-      stop: () => controller?.abort(),
+      stop: () => {
+        const id = get().conversationId;
+        if (controller) {
+          controller.abort();
+          // Fire and forget. A new conversation has its id once the backend has the question
+          // (`accepted`); stopped before that there is none to name, and only the stream closes.
+          if (id) void answers.stop(id);
+          return;
+        }
+        // Being written with no stream here: asked from a screen since left, over a stream that
+        // broke, or from an app since closed. Read again once asked, for what it stored at once.
+        if (id && get().answering === true) {
+          void answers.stop(id).then(() => get().refresh());
+        }
+      },
+
+      refresh: async () => {
+        const id = get().conversationId;
+        if (!id) return;
+        const read = await answers.read(id);
+        // A question asked meanwhile has its own stream, which knows better.
+        if (disposed || !read || get().phase !== 'idle' || get().conversationId !== id) return;
+        set({ answering: read.answering });
+        get().adoptMessages(read.messages);
+      },
 
       dispose: () => {
         disposed = true;
         stopPolling();
+        stopRecovering();
         if (draftTimer) clearTimeout(draftTimer);
         draftTimer = null;
       },
@@ -403,6 +483,8 @@ export function createChatStore(options: ChatStoreOptions) {
           return;
         }
         if (text.length === 0 || get().phase === 'streaming') return;
+        // The server is still writing the last answer, and a new question would have it stopped.
+        if (get().answering === true) return;
 
         // The backend would refuse these, so they are stopped before anything is sent.
         const blocked = blockingLimit(get().usage);
@@ -452,11 +534,15 @@ export function createChatStore(options: ChatStoreOptions) {
           phase: 'streaming',
           attachments: [],
           attachmentError: null,
+          // What the server said was about the question before this one.
+          answering: null,
         }));
         stopPolling();
+        stopRecovering();
 
         controller = new AbortController();
         const { signal } = controller;
+        let accepted = false;
 
         try {
           for await (const event of options.stream(
@@ -470,6 +556,7 @@ export function createChatStore(options: ChatStoreOptions) {
             signal,
           )) {
             if (event.type === 'accepted') {
+              accepted = true;
               // The backend has the question and has named the conversation: it can be listed
               // now rather than minutes from now, when the answer ends.
               if (get().conversationId !== event.conversationId) {
@@ -543,6 +630,11 @@ export function createChatStore(options: ChatStoreOptions) {
           const id = get().conversationId;
           if (id) announce(id);
           options.onSettled?.();
+          // Only once the backend said it had the question. A connection lost before that keeps
+          // its error: the server's copy may lack the question, and the error is all there is.
+          if (id && accepted && !disposed && lostConnection(get().messages.at(-1))) {
+            void recover(id, RECOVER_TRIES);
+          }
         }
       },
     };

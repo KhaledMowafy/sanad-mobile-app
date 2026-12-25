@@ -81,6 +81,12 @@ export interface ChatGateway {
    */
   streamAnswer(request: StreamAnswerRequest, signal?: AbortSignal): AsyncIterable<ChatEvent>;
 
+  /**
+   * Stops the answer the backend is writing in a conversation; true when one was. Aborting the
+   * stream does not: an answer goes on after the app that asked closes it, and is stored.
+   */
+  stopAnswer(conversationId: string): Promise<Result<boolean, AppError>>;
+
   submitFeedback(input: {
     readonly conversationId: string;
     readonly messageId: string;

@@ -89,6 +89,7 @@ function ChatLoader({
       initialMessages={conversation?.messages ?? []}
       title={conversation?.title ?? null}
       usage={conversation?.usage ?? null}
+      initialAnswering={conversation?.answering ?? null}
       userName={user?.firstName ?? ''}
       evening={new Date().getHours() >= 17}
       onConversationCreated={onCreated}

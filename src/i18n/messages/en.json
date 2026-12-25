@@ -677,6 +677,8 @@
       "generation_failed": "The answer stopped before it was complete.",
       "stream_closed": "The connection dropped before the answer was complete.",
       "stream_failed": "The connection dropped before the answer was complete.",
+      "still_answering": "The answer to your previous question in this conversation is still being prepared. Wait for it to finish, then try again.",
+      "too_many_answers": "More than one of your questions is being answered right now. Wait for one of them to finish, then try again.",
       "attachment_not_uploaded": "Attachments are not available yet.",
       "unknown": "Something unexpected happened. Try again.",
       "account_inactive": "This account is inactive. Contact support.",

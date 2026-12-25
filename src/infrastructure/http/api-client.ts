@@ -166,7 +166,13 @@ function errorForStatus(status: number, envelope: Envelope | null): AppError {
     case 404:
       return { kind: 'not_found' };
     case 409:
-      return { kind: 'conflict', code: 'conflict' };
+      // The reason, when there is one, is a fixed key in data: "still_answering" when the
+      // conversation's last question is still being answered, "too_many_answers" when several of
+      // the person's are. The message is English and is not shown.
+      return {
+        kind: 'conflict',
+        code: typeof envelope?.data === 'string' && envelope.data ? envelope.data : 'conflict',
+      };
     case 429: {
       // A spent usage limit names itself in data.limit. The request throttle sends no data.
       const data = envelope?.data;

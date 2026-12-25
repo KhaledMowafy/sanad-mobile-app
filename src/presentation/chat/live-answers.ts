@@ -4,8 +4,7 @@ import type { ChatStore } from './chat-store';
  * Answers still streaming for a conversation that no view is showing.
  *
  * Leaving a conversation does not stop its answer: `dispose` stops only the polling, so the store
- * goes on reading the stream, and the backend goes on answering for as long as the stream is
- * open. What stopped was the showing. Coming back built a new view from the server, which has the
+ * goes on reading the stream, and the backend goes on answering. What stopped was the showing. Coming back built a new view from the server, which has the
  * question but neither the steps nor the text until the answer is stored at its end, so the
  * conversation sat on «ما زال سندك يُعدّ الإجابة…» for minutes with nothing to say what was
  * happening.
@@ -15,7 +14,9 @@ import type { ChatStore } from './chat-store';
  * that arrived meanwhile, and the rest as it comes. The store leaves the list when its answer
  * ends; by then the server has the answer stored, and a view built from it shows it.
  *
- * This tab only. A reload closes the stream, and the backend stops the answer with it.
+ * While the app runs only. Closing it closes the stream; the backend goes on, stores the answer
+ * and says meanwhile that it is writing one (`answering`), so a view opened later waits for it.
+ * An older backend stopped the answer with the stream.
  */
 const streaming = new Map<string, ChatStore>();
 const tracked = new WeakSet<ChatStore>();

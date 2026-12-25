@@ -97,6 +97,8 @@ export interface ConversationDto {
   createdAt: string;
   updatedAt: string;
   usage: UsageSnapshotDto | null;
+  /** The answer to the last question is still being written; null when the backend does not say. */
+  answering: boolean | null;
 }
 
 export interface DraftDto {
