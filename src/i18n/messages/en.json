@@ -1151,6 +1151,12 @@
       "staging": "Staging server · nothing here reaches the live service",
       "development": "Development server · not the live service",
       "other": "{name} server · not the live service"
+    },
+    "update": {
+      "title": "Update required",
+      "body": "A new version of Sanadak is out. Update the app from the store to keep using it.",
+      "button": "Update the app",
+      "versions": "Your version {current} · required {minimum} or newer"
     }
   }
 }

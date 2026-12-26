@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import type { SessionStore } from '@/application/ports/auth';
 import type { ErrorReporter } from '@/application/ports/error-reporter';
 import type { Clock, IdGenerator } from '@/application/ports/platform';
+import { CheckForUpdate } from '@/application/use-cases/app-update';
 import { GetArticle, SubmitFeedback } from '@/application/use-cases/articles-and-feedback';
 import {
   ListAttachments,
@@ -50,6 +51,7 @@ import { SendMessage } from '@/application/use-cases/send-message';
 import { StopAnswer, StopGeneration } from '@/application/use-cases/stop-generation';
 import { StreamAnswer } from '@/application/use-cases/stream-answer';
 import { ListTemplates, StartContractWizard } from '@/application/use-cases/templates';
+import { HttpAppUpdateGateway } from '../adapters/http/http-app-update-gateway';
 import { HttpAttachmentGateway } from '../adapters/http/http-attachment-gateway';
 import { HttpAuthService } from '../adapters/http/http-auth-service';
 import { HttpBillingGateway } from '../adapters/http/http-billing-gateway';
@@ -122,6 +124,7 @@ function build() {
   const drafts = new HttpDraftGateway(client);
   const limits = new HttpLimitsGateway(client);
   const environment = new HttpEnvironmentGateway(client);
+  const updates = new HttpAppUpdateGateway(client);
   const profile = new HttpProfileGateway(client);
   const templates = new HttpTemplateGateway(client);
   const billing = new HttpBillingGateway(client);
@@ -165,6 +168,7 @@ function build() {
       downloadDraft: new DownloadDraft(drafts),
       getLimits: new GetLimits(limits),
       getEnvironment: new GetEnvironment(environment),
+      checkForUpdate: new CheckForUpdate(updates),
       getProfile: new GetProfile(profile),
       getCatalogue: new GetCatalogue(billing),
       getSubscription: new GetSubscription(billing),

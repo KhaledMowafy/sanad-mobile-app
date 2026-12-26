@@ -15,3 +15,10 @@ export const SITE_URL = (process.env.EXPO_PUBLIC_SITE_URL ?? 'https://sanadtechn
   /\/+$/,
   '',
 );
+
+/** Where the update screen sends people. The store pages, not a scheme: they work everywhere. */
+export const APP_STORE_URL =
+  process.env.EXPO_PUBLIC_APP_STORE_URL ?? 'https://apps.apple.com/app/id6848199938';
+export const PLAY_STORE_URL =
+  process.env.EXPO_PUBLIC_PLAY_STORE_URL ??
+  'https://play.google.com/store/apps/details?id=com.sanadak.app';
